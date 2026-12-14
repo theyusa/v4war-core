@@ -6,7 +6,7 @@ require (
 	github.com/Mahdi-zarei/speedtest-go v1.7.12
 	github.com/andybalholm/brotli v1.2.3
 	github.com/gofrs/uuid/v5 v5.5.1
-	github.com/klauspost/compress v1.20.1
+	github.com/klauspost/compress v1.20.5
 	github.com/miekg/dns v1.1.73
 	github.com/sagernet/gomobile v0.1.13
 	github.com/sagernet/quic-go v0.66.0-sing-box-mod.1.0.20261130042949-65dfae751cb1
@@ -92,7 +92,7 @@ require (
 	github.com/openai/openai-go/v3 v3.26.0 // indirect
 	github.com/pelletier/go-toml v1.9.5 // indirect
 	github.com/pierrec/lz4/v4 v4.1.26 // indirect
-	github.com/pion/dtls/v3 v3.1.13 // indirect
+	github.com/pion/dtls/v3 v3.1.16 // indirect
 	github.com/pion/logging v0.2.4 // indirect
 	github.com/pion/stun/v3 v3.1.7 // indirect
 	github.com/pion/transport/v4 v4.1.0 // indirect
@@ -202,9 +202,9 @@ require (
 	zombiezen.com/go/capnproto2 v2.18.2+incompatible // indirect
 )
 
-replace github.com/xtls/xray-core => github.com/theyusa/v4war-xray-core v0.0.0-20261209192743-2662a3e95d90
+replace github.com/xtls/xray-core => github.com/theyusa/v4war-xray-core v0.0.0-20261214022847-ba370c7e0d57
 
-replace github.com/sagernet/sing-box => github.com/theyusa/v4war-sing-box v1.14.9-0.20261212162243-c20c9d7ee0f4
+replace github.com/sagernet/sing-box => github.com/theyusa/v4war-sing-box v1.14.9-0.20261214022833-051794576d22
 
 replace github.com/sagernet/wireguard-go => github.com/Leadaxe/wireguard-go-awg2-lx v0.0.0-20261203114056-ab64027f4b8b
 

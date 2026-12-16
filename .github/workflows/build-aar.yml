@@ -1,4 +1,4 @@
-name: Build V4WarLiteCore AAR
+name: Build V4WarCore AAR
 
 on:
   workflow_dispatch:
@@ -45,7 +45,7 @@ jobs:
         working-directory: core
         run: go test -race -v ./adblock/...
 
-      - name: Build V4WarLiteCore.aar
+      - name: Build V4WarCore.aar
         run: |
           set -euo pipefail
           sed -i 's/\r$//' script/*.sh
@@ -60,9 +60,9 @@ jobs:
       - name: Verify AAR and schema
         run: |
           set -euo pipefail
-          test -s dist/V4WarLiteCore.aar
-          unzip -l dist/V4WarLiteCore.aar > "$RUNNER_TEMP/aar.txt"
-          unzip -p dist/V4WarLiteCore.aar classes.jar > "$RUNNER_TEMP/classes.jar"
+          test -s dist/V4WarCore.aar
+          unzip -l dist/V4WarCore.aar > "$RUNNER_TEMP/aar.txt"
+          unzip -p dist/V4WarCore.aar classes.jar > "$RUNNER_TEMP/classes.jar"
           unzip -l "$RUNNER_TEMP/classes.jar" > "$RUNNER_TEMP/classes.txt"
           grep -q 'io/v4war/mobile/Mobile.class' "$RUNNER_TEMP/classes.txt"
           grep -q 'io/v4war/mobile/AdBlockLogCallback.class' "$RUNNER_TEMP/classes.txt"
@@ -73,7 +73,7 @@ jobs:
           done
           READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           for abi in arm64-v8a x86_64; do
-            unzip -p dist/V4WarLiteCore.aar "jni/$abi/libv4war.so" > "$RUNNER_TEMP/libv4war_${abi}.so"
+            unzip -p dist/V4WarCore.aar "jni/$abi/libv4war.so" > "$RUNNER_TEMP/libv4war_${abi}.so"
             "$READELF" -lW "$RUNNER_TEMP/libv4war_${abi}.so" | python3 -c '
             import sys
             loads = [line.split() for line in sys.stdin if "LOAD" in line]
@@ -88,9 +88,9 @@ jobs:
       - name: Upload dist artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: v4war-lite-core-dist
+          name: v4war-core-dist
           path: |
-            dist/V4WarLiteCore.aar
+            dist/V4WarCore.aar
             dist/sing-box.json
 
       - name: Publish GitHub Release on main
@@ -101,10 +101,10 @@ jobs:
           set -euo pipefail
           TAG="aar-${GITHUB_SHA}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/V4WarLiteCore.aar dist/sing-box.json --clobber
+            gh release upload "$TAG" dist/V4WarCore.aar dist/sing-box.json --clobber
           else
-            gh release create "$TAG" dist/V4WarLiteCore.aar dist/sing-box.json \
+            gh release create "$TAG" dist/V4WarCore.aar dist/sing-box.json \
               --title "$TAG" \
-              --notes "V4WarLiteCore AAR and sing-box schema built from ${GITHUB_SHA}." \
+              --notes "V4WarCore AAR and sing-box schema built from ${GITHUB_SHA}." \
               --target "$GITHUB_SHA"
           fi

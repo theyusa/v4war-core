@@ -75,8 +75,21 @@ jobs:
         if: steps.check.outputs.needs_update == 'true'
         run: |
           set -euo pipefail
-          echo y | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          NDK_DIR="$ANDROID_HOME/ndk/28.2.13676358"
+          if [ ! -d "$NDK_DIR/toolchains" ]; then
+            TMP_ZIP="$RUNNER_TEMP/android-ndk-r28c-linux.zip"
+            curl -fSL --retry 5 --retry-delay 5 --retry-all-errors \
+              -o "$TMP_ZIP" \
+              "https://dl.google.com/android/repository/android-ndk-r28c-linux.zip"
+            mkdir -p "$ANDROID_HOME/ndk"
+            unzip -q "$TMP_ZIP" -d "$RUNNER_TEMP/ndk-extract"
+            rm -f "$TMP_ZIP"
+            rm -rf "$NDK_DIR"
+            mv "$RUNNER_TEMP/ndk-extract/android-ndk-r28c" "$NDK_DIR"
+            rm -rf "$RUNNER_TEMP/ndk-extract"
+          fi
+          test -x "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
 
       - name: Install gomobile v0.1.13
         if: steps.check.outputs.needs_update == 'true'

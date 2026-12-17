@@ -20,6 +20,7 @@ require (
 )
 
 require (
+	filippo.io/bigmod v0.1.0 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/RyuaNerin/go-krypto v1.3.0 // indirect
 	github.com/ajg/form v1.5.1 // indirect
@@ -197,7 +198,7 @@ require (
 
 replace github.com/xtls/xray-core => github.com/theyusa/v4war-xray-core v0.0.0-20261214022847-ba370c7e0d57
 
-replace github.com/sagernet/sing-box => github.com/theyusa/v4war-sing-box v1.14.9-0.20261216202017-e37991e943aa
+replace github.com/sagernet/sing-box => github.com/theyusa/v4war-sing-box v1.14.9-0.20261217190232-0ec838e2fc00
 
 replace github.com/sagernet/wireguard-go => github.com/Leadaxe/wireguard-go-awg2-lx v0.0.0-20261213194727-2a1d5c99382c
 

@@ -1,70 +1,132 @@
 package mobile
 
 import (
+	"context"
 	"encoding/json"
-	"errors"
+	"time"
 
-	"github.com/sagernet/sing-box/adapter"
+	"V4WarLiteCore/internal/vpnauth"
+
+	E "github.com/sagernet/sing/common/exceptions"
 )
 
-var errVPNStopped = errors.New("VPN instance is not running")
+// The desktop's QueryVPNStatus / SubmitVPNChallenge / CancelVPNChallenge (internal/rpc/vpnstatus.go) on the running
+// instance. A status list is JSON keyed like libcore.proto's VPNEndpointStatus, empty fields left out except tag and
+// connected:
+// [{"tag", "state", "error", "connected", "auth_failed", "ipv4": [], "ipv6": [], "dns": [], "mtu", "connected_since",
+// "server", "network", "routes": [], "excluded_routes": [], "search_domains": [], "cipher", "challenge": {"endpoint_tag",
+// "id", "kind", "username", "message", "banner", "error", "url", "echo", "deadline", "fields": [{"submission_key",
+// "name", "label", "kind", "value", "options": [{"value", "label"}]}]}}].
 
-// VPNAuthState is private UI data. Never include challenges in diagnostics.
-func (i *Instance) VPNAuthState() (string, error) {
+// VPNStatusListener hears the openvpn/openconnect endpoints of an instance; statusJSON is what VPNStatus(0) returns.
+type VPNStatusListener interface {
+	OnVPNStatus(statusJSON string)
+}
+
+func (i *Instance) vpnContext() (context.Context, error) {
 	if !i.running() {
-		return "", errVPNStopped
+		return nil, errInstanceNotRunning
 	}
-	type status struct {
-		Tag       string
-		State     string
-		Protocol  string
-		Challenge *adapter.VPNAuthChallenge
-		Error     string
-	}
-	states := make([]status, 0)
-	for _, ep := range i.handle.Endpoint().Endpoints() {
-		if vpn, ok := ep.(adapter.VPNEndpoint); ok {
-			s := vpn.VPNStatus()
-			states = append(states, status{vpn.Tag(), s.State(), s.ProtocolName, s.AuthChallenge, s.Error})
-		}
-	}
-	b, err := json.Marshal(states)
-	return string(b), err
+	return i.handle.ctx, nil
 }
 
-func (i *Instance) authEndpoint(tag, id string) (adapter.VPNAuthEndpoint, error) {
-	if !i.running() {
-		return nil, errVPNStopped
+func vpnStatusJSON(statuses []*vpnauth.Status) (string, error) {
+	if statuses == nil {
+		statuses = []*vpnauth.Status{}
 	}
-	ep, _ := i.handle.Endpoint().Get(tag)
-	return currentChallenge(ep, id)
+	data, err := json.Marshal(statuses)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
 }
 
-func currentChallenge(ep adapter.Endpoint, id string) (adapter.VPNAuthEndpoint, error) {
-	if vpn, ok := ep.(adapter.VPNAuthEndpoint); ok && id != "" {
-		if c := vpn.VPNStatus().AuthChallenge; c != nil && c.ID == id {
-			return vpn, nil
-		}
+// VPNStatus lists every openvpn/openconnect endpoint; timeoutMs > 0 waits that long for one still handshaking.
+func (i *Instance) VPNStatus(timeoutMs int32) (string, error) {
+	boxCtx, err := i.vpnContext()
+	if err != nil {
+		return "", err
 	}
-	return nil, adapter.ErrNoPendingVPNAuthChallenge
+	timeout := time.Duration(timeoutMs) * time.Millisecond
+	return vpnStatusJSON(vpnauth.Collect(boxCtx, boxCtx, vpnauth.Tags(boxCtx), timeout))
 }
 
-func (i *Instance) CompleteVPNAuth(tag, id, responseJSON string) error {
-	vpn, err := i.authEndpoint(tag, id)
+// SubmitVPNChallenge answers challenge id of endpoint tag with answerJSON, {"username", "password", "secret",
+// "form_values": {submission_key: value}}: openvpn reads the first three, openconnect the form values; "{}" acknowledges.
+func (i *Instance) SubmitVPNChallenge(tag string, id string, answerJSON string) error {
+	boxCtx, err := i.vpnContext()
 	if err != nil {
 		return err
 	}
-	var response adapter.VPNAuthResponse
-	if json.Unmarshal([]byte(responseJSON), &response) != nil || (response.Form == nil) == (response.Browser == nil) {
-		return errors.New("invalid VPN authentication response")
+	var answer vpnauth.Answer
+	if answerJSON != "" {
+		if err = json.Unmarshal([]byte(answerJSON), &answer); err != nil {
+			return E.New("invalid challenge answer")
+		}
 	}
-	return vpn.CompleteAuthChallenge(id, response)
+	return vpnauth.Submit(boxCtx, tag, id, answer)
 }
 
-func (i *Instance) CancelVPNAuth(tag, id string) error {
-	vpn, err := i.authEndpoint(tag, id)
+func (i *Instance) CancelVPNChallenge(tag string, id string) error {
+	boxCtx, err := i.vpnContext()
 	if err != nil {
 		return err
 	}
-	return vpn.CancelAuthChallenge(id)
+	return vpnauth.Cancel(boxCtx, tag, id)
+}
+
+// WatchVPNStatus calls listener with the status list at once and after every change of an openvpn/openconnect
+// endpoint, from one goroutine, until the instance closes. False, and no call, when the instance has none.
+func (i *Instance) WatchVPNStatus(listener VPNStatusListener) (bool, error) {
+	if listener == nil {
+		return false, E.New("nil listener")
+	}
+	boxCtx, err := i.vpnContext()
+	if err != nil {
+		return false, err
+	}
+	var endpoints []*vpnauth.Endpoint
+	for _, tag := range vpnauth.Tags(boxCtx) {
+		if endpoint, resolveErr := vpnauth.Resolve(boxCtx, tag); resolveErr == nil {
+			endpoints = append(endpoints, endpoint)
+		}
+	}
+	if len(endpoints) == 0 {
+		return false, nil
+	}
+	changed := make(chan struct{}, 1)
+	for _, endpoint := range endpoints {
+		go func() {
+			for {
+				// Subscribed before the signal, so the snapshot it triggers cannot miss a change.
+				updated := endpoint.Updated()
+				select {
+				case changed <- struct{}{}:
+				default:
+				}
+				select {
+				case <-updated:
+				case <-boxCtx.Done():
+					return
+				}
+			}
+		}()
+	}
+	go func() {
+		for {
+			select {
+			case <-changed:
+			case <-boxCtx.Done():
+				return
+			}
+			statuses := make([]*vpnauth.Status, 0, len(endpoints))
+			for _, endpoint := range endpoints {
+				statuses = append(statuses, endpoint.Snapshot())
+			}
+			if statusJSON, jsonErr := vpnStatusJSON(statuses); jsonErr == nil {
+				listener.OnVPNStatus(statusJSON)
+			}
+		}
+	}()
+	return true, nil
 }

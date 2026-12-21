@@ -2,31 +2,24 @@ package mobile
 
 import (
 	"errors"
-	"github.com/sagernet/sing-box/adapter"
 	"testing"
 )
 
-type pendingChallenge struct {
-	adapter.VPNAuthEndpoint
-	challenge *adapter.VPNAuthChallenge
-}
-
-func (p pendingChallenge) VPNStatus() adapter.VPNStatus {
-	return adapter.VPNStatus{AuthChallenge: p.challenge}
-}
-
-func TestChallengeIdentity(t *testing.T) {
-	p := pendingChallenge{challenge: &adapter.VPNAuthChallenge{ID: "new"}}
-	if _, err := currentChallenge(p, "new"); err != nil {
-		t.Fatal(err)
-	}
-	for _, ep := range []adapter.Endpoint{nil, pendingChallenge{}, p} {
-		if _, err := currentChallenge(ep, "old"); !errors.Is(err, adapter.ErrNoPendingVPNAuthChallenge) {
-			t.Fatal(err)
-		}
-	}
+func TestClosedVPNAuthentication(t *testing.T) {
 	var stopped Instance
-	if err := stopped.CancelVPNAuth("tag", "new"); !errors.Is(err, errVPNStopped) {
+	if err := stopped.CancelVPNChallenge("vpn", "id"); !errors.Is(err, errInstanceNotRunning) {
 		t.Fatal(err)
+	}
+	if err := stopped.SubmitVPNChallenge("vpn", "id", "{}"); !errors.Is(err, errInstanceNotRunning) {
+		t.Fatal(err)
+	}
+	if _, err := stopped.VPNStatus(0); !errors.Is(err, errInstanceNotRunning) {
+		t.Fatal(err)
+	}
+}
+
+func TestEmptyVPNStatus(t *testing.T) {
+	if s, err := vpnStatusJSON(nil); s != "[]" || err != nil {
+		t.Fatalf("status=%q err=%v", s, err)
 	}
 }

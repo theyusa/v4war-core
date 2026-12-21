@@ -297,7 +297,6 @@ func (w *platformInterfaceWrapper) CreateBridge(options adapter.BridgeOptions) (
 	return nil, os.ErrInvalid
 }
 
-func (*platformInterfaceWrapper) UsePlatformAutoRedirect() bool { return false }
-func (*platformInterfaceWrapper) CreateAutoRedirect(adapter.AutoRedirectOptions) (adapter.AutoRedirectSession, error) {
-	return nil, os.ErrInvalid
+func (w *platformInterfaceWrapper) UsePlatformAutoRedirect() bool {
+	return w.iif.UsePlatformAutoRedirect()
 }

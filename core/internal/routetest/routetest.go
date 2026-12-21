@@ -135,13 +135,13 @@ func Parse(in Request) (*Query, error) {
 		Destination: destination,
 	}
 	if process := strings.TrimSpace(in.Process); process != "" {
-		metadata.ProcessInfo = &adapter.ConnectionOwner{ProcessPath: process}
+		metadata.ProcessInfo = &adapter.ConnectionOwner{ProcessPaths: []string{process}}
 	}
 	if packageName := strings.TrimSpace(in.PackageName); packageName != "" {
 		if metadata.ProcessInfo == nil {
 			metadata.ProcessInfo = &adapter.ConnectionOwner{}
 		}
-		metadata.ProcessInfo.AndroidPackageNames = []string{packageName}
+		metadata.ProcessInfo.PackageNames = []string{packageName}
 	}
 
 	protocol := strings.ToLower(strings.TrimSpace(in.Protocol))

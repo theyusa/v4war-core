@@ -244,14 +244,11 @@ func vpnEndpointVerdict(box probe.Box, tag string) (connected bool, state string
 		return false, "", "endpoint not found: " + tag
 	}
 	switch typed := found.(type) {
-	case adapter.OpenVPNEndpoint:
-		status := typed.OpenVPNStatus()
-		return status.State == adapter.OpenVPNStateConnected && status.TunnelInfo != nil, status.State, status.Error
-	case adapter.OpenConnectEndpoint:
-		status := typed.OpenConnectStatus()
-		return status.State == adapter.OpenConnectStateConnected && status.TunnelInfo != nil, status.State, status.Error
+	case adapter.VPNEndpoint:
+		status := typed.VPNStatus()
+		return status.State() == adapter.VPNStateConnected && status.TunnelInfo != nil, status.State(), status.Error
 	}
-	return false, "", "endpoint is not an openvpn/openconnect client: " + tag
+	return false, "", "endpoint is not a VPN client: " + tag
 }
 
 func inconclusiveFailure(result *probe.URLTestResult, outage *probe.Outage) bool {

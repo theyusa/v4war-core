@@ -7,6 +7,7 @@ import (
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/option"
 	R "github.com/sagernet/sing-box/route/rule"
+	"github.com/sagernet/sing/common/json/badoption"
 )
 
 // Entry is one value of a route rule, matched by the very item sing-box builds for it.
@@ -67,7 +68,7 @@ func Entries(rule option.Rule, ruleSet func(tag string) (adapter.RuleSet, bool))
 		add("domain_regex", item, err)
 	}
 	for _, v := range r.IPCIDR {
-		item, err := R.NewIPCIDRItem(false, []string{v})
+		item, err := R.NewIPCIDRItem(false, []*badoption.Prefixable{v})
 		add("ip_cidr", item, err)
 	}
 	if r.IPIsPrivate {

@@ -273,3 +273,8 @@ func (s *interfaceMonitorStub) RegisterMyInterface(interfaceName string) {
 func (s *interfaceMonitorStub) MyInterfaces() []string {
 	return nil
 }
+
+func (*platformInterfaceStub) UsePlatformAutoRedirect() bool { return false }
+func (*platformInterfaceStub) CreateAutoRedirect(adapter.AutoRedirectOptions) (adapter.AutoRedirectSession, error) {
+	return nil, os.ErrInvalid
+}

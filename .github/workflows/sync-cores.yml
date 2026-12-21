@@ -59,6 +59,15 @@ jobs:
             -replace="github.com/sagernet/sing-box=github.com/theyusa/v4war-sing-box@${{ steps.check.outputs.singbox_sha }}"
           go mod tidy
 
+      - name: Check mobile compatibility with Android features
+        if: steps.check.outputs.needs_update == 'true'
+        working-directory: core
+        run: |
+          set -euo pipefail
+          tags=$(sed -n 's/^TAGS="\(.*\)"$/\1/p' ../script/build_android.sh)
+          test -n "$tags"
+          go test -mod=readonly -ldflags=-checklinkname=0 -tags "$tags" ./...
+
       - name: Run adblock race tests
         if: steps.check.outputs.needs_update == 'true'
         working-directory: core

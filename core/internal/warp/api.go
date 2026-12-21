@@ -18,6 +18,7 @@ import (
 
 	tf "github.com/sagernet/sing-box/common/tlsfragment"
 	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/common/json/badoption"
 )
@@ -139,7 +140,16 @@ func newClient(proxy string, fragment TLSFragmentOptions, dial DialFunc) (*clien
 				return nil, err
 			}
 			// ctx only bounds the ClientHello's ACK wait, and the transport's TLS handshake runs under this same dial ctx.
-			return tf.NewConn(conn, ctx, fragment.Fragment, fragment.RecordFragment, fallbackDelay), nil
+			method := option.TLSFragment(C.TLSFragmentSegment)
+			if fragment.RecordFragment {
+				method = C.TLSFragmentRecord
+			}
+			wrapped, err := tf.NewConn(conn, ctx, method, fallbackDelay)
+			if err != nil {
+				conn.Close()
+				return nil, err
+			}
+			return wrapped, nil
 		}
 	}
 	return &client{httpClient: &http.Client{Transport: transport}}, nil

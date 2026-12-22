@@ -172,6 +172,7 @@ func NewInstance(platform PlatformInterface, options *StartOptions) (*Instance, 
 		xrayStack.Close()
 		return nil, E.Cause(err, "create service")
 	}
+	boxInstance.Router().AppendTracker(adblock.NewConnectionTracker(adblock.Default()))
 	xrayStack.PublishBoxContext(ctx)
 	var (
 		routeRules  []option.Rule

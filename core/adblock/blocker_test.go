@@ -1,7 +1,9 @@
 package adblock
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -167,5 +169,48 @@ func TestMmapFdUnalignedAndEngineHotReload(t *testing.T) {
 	}
 	if stats.TotalQueries != 0 || stats.BlockedQueries != 0 {
 		t.Fatalf("expected ClearStats to reset counters, got %+v", stats)
+	}
+}
+
+func TestLoadDomainsFromFileNormalization(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ad.txt")
+	content := "# comment line\n\n  ADS.Example.COM.  \ntracker.net\n# another\nads.example.com\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b := NewBlocker()
+	count, err := b.LoadDomainsFromFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 2 {
+		t.Fatalf("expected 2 unique domains, got %d", count)
+	}
+	if res := b.IsBlocked("sub.ads.example.com"); !res.Blocked || res.BlockedBy != "ad" {
+		t.Fatalf("expected ad block, got %+v", res)
+	}
+	if count, err := b.LoadDomainsFromFile(""); err != nil || count != 0 {
+		t.Fatalf("expected empty path to load 0 without error, got count=%d err=%v", count, err)
+	}
+}
+
+func BenchmarkLoadDomainsFromFile(b *testing.B) {
+	dir := b.TempDir()
+	path := filepath.Join(dir, "bench_ad.txt")
+	var buf bytes.Buffer
+	for i := 0; i < 100_000; i++ {
+		fmt.Fprintf(&buf, "ads-%d.example-domain-%d.com\n", i, i%500)
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+		b.Fatal(err)
+	}
+	blocker := NewBlocker()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := blocker.LoadDomainsFromFile(path); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

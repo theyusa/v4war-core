@@ -2,7 +2,6 @@ package adblock
 
 import (
 	"encoding/json"
-	"os"
 	"sync/atomic"
 	"time"
 
@@ -63,33 +62,31 @@ func (e *Engine) SetLogCallback(cb LogCallback) {
 	e.callback.Store(&callbackBox{cb: cb})
 }
 
-// LoadLists hot-reloads all compiled list files using page-aligned mmap without restarting VPN.
+// LoadLists hot-reloads all compiled list files sequentially via streaming I/O
+// so raw file contents are never copied into persistent Go heap strings.
 func (e *Engine) LoadLists(adFile, securityFile, whitelistFile, customAllowFile, customBlockFile string) error {
-	adData, err := readFileMmap(adFile)
+	adCnt, err := e.blocker.LoadDomainsFromFile(adFile)
 	if err != nil {
 		return err
 	}
-	securityData, err := readFileMmap(securityFile)
-	if err != nil {
-		return err
-	}
-	whitelistData, err := readFileMmap(whitelistFile)
-	if err != nil {
-		return err
-	}
-	customAllowData, err := readFileMmap(customAllowFile)
-	if err != nil {
-		return err
-	}
-	customBlockData, err := readFileMmap(customBlockFile)
-	if err != nil {
-		return err
-	}
+	e.adCount.Store(int64(adCnt))
 
-	e.adCount.Store(int64(e.blocker.LoadDomains(adData)))
-	e.securityCount.Store(int64(e.blocker.LoadSecurityDomains(securityData)))
-	e.whitelistCount.Store(int64(e.blocker.LoadWhitelist(whitelistData)))
-	allowCnt, blockCnt := e.blocker.LoadCustomRules(customAllowData, customBlockData)
+	securityCnt, err := e.blocker.LoadSecurityDomainsFromFile(securityFile)
+	if err != nil {
+		return err
+	}
+	e.securityCount.Store(int64(securityCnt))
+
+	whitelistCnt, err := e.blocker.LoadWhitelistFromFile(whitelistFile)
+	if err != nil {
+		return err
+	}
+	e.whitelistCount.Store(int64(whitelistCnt))
+
+	allowCnt, blockCnt, err := e.blocker.LoadCustomRulesFromFiles(customAllowFile, customBlockFile)
+	if err != nil {
+		return err
+	}
 	e.customAllowCnt.Store(int64(allowCnt))
 	e.customBlockCnt.Store(int64(blockCnt))
 	return nil
@@ -162,28 +159,4 @@ func (e *Engine) StatsJSON() string {
 func (e *Engine) ClearStats() {
 	e.totalQueries.Store(0)
 	e.blockedQueries.Store(0)
-}
-
-func readFileMmap(path string) (string, error) {
-	if path == "" {
-		return "", nil
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return "", err
-	}
-	if info.Size() == 0 {
-		return "", nil
-	}
-	data, cleanup, err := mmapFd(int(f.Fd()), 0, info.Size())
-	if err != nil {
-		return "", err
-	}
-	defer cleanup()
-	return string(data), nil
 }

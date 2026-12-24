@@ -35,3 +35,12 @@ func AdblockStatsJson() string {
 func AdblockClearStats() {
 	adblock.Default().ClearStats()
 }
+
+// AdblockSetBypassPackages replaces the application exemption list.
+func AdblockSetBypassPackages(packages StringIterator) {
+	if packages == nil {
+		adblock.Default().SetBypassPackages(nil)
+		return
+	}
+	adblock.Default().SetBypassPackages(iteratorToArray[string](packages))
+}

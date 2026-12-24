@@ -19,9 +19,10 @@ type callbackBox struct {
 
 // Engine owns the live Blocker, atomic enabled flag, statistics, and log callback.
 type Engine struct {
-	enabled  atomic.Bool
-	blocker  *Blocker
-	callback atomic.Pointer[callbackBox]
+	bypassPackages atomic.Pointer[map[string]struct{}]
+	enabled        atomic.Bool
+	blocker        *Blocker
+	callback       atomic.Pointer[callbackBox]
 
 	totalQueries   atomic.Int64
 	blockedQueries atomic.Int64
@@ -159,4 +160,29 @@ func (e *Engine) StatsJSON() string {
 func (e *Engine) ClearStats() {
 	e.totalQueries.Store(0)
 	e.blockedQueries.Store(0)
+}
+
+// SetBypassPackages atomically replaces the application exemption list.
+func (e *Engine) SetBypassPackages(packages []string) {
+	next := make(map[string]struct{}, len(packages))
+	for _, pkg := range packages {
+		if pkg != "" {
+			next[pkg] = struct{}{}
+		}
+	}
+	e.bypassPackages.Store(&next)
+}
+
+// IsPackageBypassed reports whether all identified packages are exempt.
+func (e *Engine) IsPackageBypassed(packages []string) bool {
+	current := e.bypassPackages.Load()
+	if current == nil || len(packages) == 0 {
+		return false
+	}
+	for _, pkg := range packages {
+		if _, ok := (*current)[pkg]; !ok {
+			return false
+		}
+	}
+	return true
 }

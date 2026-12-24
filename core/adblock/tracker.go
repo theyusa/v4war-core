@@ -33,6 +33,9 @@ func (t *ConnectionTracker) RoutedConnection(_ context.Context, conn net.Conn, m
 	if t == nil || t.engine == nil || !t.engine.IsEnabled() {
 		return conn
 	}
+	if metadata.ProcessInfo != nil && t.engine.IsPackageBypassed(metadata.ProcessInfo.PackageNames) {
+		return conn
+	}
 	if metadata.Protocol == C.ProtocolDNS {
 		return conn
 	}
@@ -53,6 +56,9 @@ func (t *ConnectionTracker) RoutedPacketConnection(_ context.Context, conn N.Pac
 	if t == nil || t.engine == nil || !t.engine.IsEnabled() {
 		return conn
 	}
+	if metadata.ProcessInfo != nil && t.engine.IsPackageBypassed(metadata.ProcessInfo.PackageNames) {
+		return conn
+	}
 	if metadata.Protocol == C.ProtocolDNS {
 		return conn
 	}
@@ -71,6 +77,28 @@ func (t *ConnectionTracker) RoutedPacketConnection(_ context.Context, conn N.Pac
 
 func (t *ConnectionTracker) RoutedFlow(_ context.Context, _ adapter.InboundContext, _ adapter.Rule, _ adapter.Outbound) tun.FlowTracker {
 	return nil
+}
+
+func (t *ConnectionTracker) RejectFlow(metadata adapter.InboundContext) bool {
+	if t == nil || t.engine == nil || !t.engine.IsEnabled() {
+		return false
+	}
+	if metadata.Network != N.NetworkTCP && metadata.Network != N.NetworkUDP {
+		return false
+	}
+	if metadata.ProcessInfo != nil && t.engine.IsPackageBypassed(metadata.ProcessInfo.PackageNames) {
+		return false
+	}
+	if metadata.Protocol == C.ProtocolDNS {
+		return false
+	}
+	domain := domainFromMetadata(metadata)
+	if domain == "" {
+		return false
+	}
+	decision := t.engine.CheckDomain(domain)
+	t.engine.RecordQuery(domain, decision.Blocked, decision.Reason, 0)
+	return decision.Blocked
 }
 
 func domainFromMetadata(metadata adapter.InboundContext) string {

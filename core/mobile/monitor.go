@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"reflect"
 	"time"
 
 	tun "github.com/sagernet/sing-tun"
@@ -99,7 +100,7 @@ func (m *platformDefaultInterfaceMonitor) updateDefaultInterface(interfaceName s
 		return
 	}
 	m.defaultInterface = newInterface
-	if m.defaultInterfaceInitialized && oldInterface != nil && oldInterface.Name == m.defaultInterface.Name && oldInterface.Index == m.defaultInterface.Index {
+	if m.defaultInterfaceInitialized && oldInterface != nil && oldInterface.Name == m.defaultInterface.Name && oldInterface.Index == m.defaultInterface.Index && reflect.DeepEqual(oldInterface.Addresses, newInterface.Addresses) {
 		m.defaultInterfaceAccess.Unlock()
 		return
 	}

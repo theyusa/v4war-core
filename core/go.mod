@@ -204,7 +204,7 @@ replace github.com/xtls/xray-core => github.com/theyusa/v4war-xray-core v0.0.0-2
 
 replace github.com/sagernet/sing-box => github.com/theyusa/v4war-sing-box v1.14.9-0.20261221194224-13e3f73ad545
 
-replace github.com/sagernet/wireguard-go => github.com/Leadaxe/wireguard-go-awg2-lx v0.0.0-20261221000549-719d42be460c
+replace github.com/sagernet/wireguard-go => github.com/Leadaxe/wireguard-go-awg2-lx v0.0.0-20261222014227-39a5e884ae60
 
 replace github.com/sagernet/sing-tun => github.com/Leadaxe/sing-tun-lx v0.0.0-20261219150007-9bd8573fe283
 

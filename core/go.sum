@@ -18,6 +18,8 @@ github.com/Leadaxe/utls-lx v1.8.8-0.20261114124401-5b1d579d1486 h1:B8JtcXCFmCnZe
 github.com/Leadaxe/utls-lx v1.8.8-0.20261114124401-5b1d579d1486/go.mod h1:kncGGVhFaoGn5M3pFe3SXhZCzsbCJayNOH4UEqTKTko=
 github.com/Leadaxe/wireguard-go-awg2-lx v0.0.0-20261221000549-719d42be460c h1:FCdB4ZQOCSmiaTwiJ/nyh8U0TH+Q/esafI72qsm4vMg=
 github.com/Leadaxe/wireguard-go-awg2-lx v0.0.0-20261221000549-719d42be460c/go.mod h1:oFNUuxfcUjcOOiWvQ5UeEAd2eA+TEnTWH636gQOVH3o=
+github.com/Leadaxe/wireguard-go-awg2-lx v0.0.0-20261222014227-39a5e884ae60 h1:gmzfueRLIvE671RO688StStjFzk1Q6nRyWSDsgplZUo=
+github.com/Leadaxe/wireguard-go-awg2-lx v0.0.0-20261222014227-39a5e884ae60/go.mod h1:oFNUuxfcUjcOOiWvQ5UeEAd2eA+TEnTWH636gQOVH3o=
 github.com/Mahdi-zarei/speedtest-go v1.7.12 h1:KktFSpobkhIgrOd25e8IpVzVq2enpCDzQQPVtGxWZV4=
 github.com/Mahdi-zarei/speedtest-go v1.7.12/go.mod h1:b1H+UBFUnLKH1YquN2xao8d1hokcnDFFhEKDARTzddM=
 github.com/RyuaNerin/go-krypto v1.3.0 h1:smavTzSMAx8iuVlGb4pEwl9MD2qicqMzuXR2QWp2/Pg=

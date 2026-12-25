@@ -62,9 +62,10 @@ type StackOptions struct {
 type Stack struct {
 	boxCtx BoxContext
 
-	mu         sync.Mutex
-	closed     bool
-	recycledAt time.Time
+	mu             sync.Mutex
+	closed         bool
+	recycledAt     time.Time
+	pendingRecycle *time.Timer
 
 	// What the eager instance was started from, to replace it in place.
 	config  string
@@ -152,16 +153,46 @@ func (s *Stack) Recycle(cooldown time.Duration) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || time.Since(s.recycledAt) < cooldown {
+	if s.closed {
 		return
 	}
+	if remaining := cooldown - time.Since(s.recycledAt); remaining > 0 {
+		if s.pendingRecycle == nil {
+			var timer *time.Timer
+			timer = time.AfterFunc(remaining, func() {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				// Close or an immediate recycle may have retired this callback.
+				if s.pendingRecycle != timer {
+					return
+				}
+				s.pendingRecycle = nil
+				s.recycleLocked()
+			})
+			s.pendingRecycle = timer
+		}
+		return
+	}
+	s.cancelPendingRecycleLocked()
+	s.recycleLocked()
+}
+
+func (s *Stack) cancelPendingRecycleLocked() {
+	if s.pendingRecycle != nil {
+		s.pendingRecycle.Stop()
+		s.pendingRecycle = nil
+	}
+}
+
+func (s *Stack) recycleLocked() {
 	if s.gate != nil {
 		s.gate.Recycle()
 	}
 	for _, gate := range s.fullGates {
 		gate.Recycle()
 	}
-	if s.instance != nil {
+	// Keep the eager configuration eligible for recovery even if a previous restart left no running instance.
+	if s.config != "" {
 		instance, err := RestartInstance(s.instance, s.config, s.prepare)
 		s.instance = instance
 		if err != nil {
@@ -184,6 +215,7 @@ func (s *Stack) Close() {
 		return
 	}
 	s.closed = true
+	s.cancelPendingRecycleLocked()
 	instance, gate, fullGates := s.instance, s.gate, s.fullGates
 	s.instance, s.gate, s.fullGates = nil, nil, nil
 	s.mu.Unlock()

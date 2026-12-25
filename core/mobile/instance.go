@@ -358,6 +358,15 @@ const automaticResetWindow = 10 * time.Second
 // its flow and Xray its transports: rebinding and recycling them would make a WireGuard peer behind a slow detour
 // start its handshake over after every wake. Any other reset, the user's included, is a full one.
 func (i *Instance) ResetNetwork() {
+	i.resetNetwork(false)
+}
+
+// ResetNetworkManually always runs full recovery, including immediately after a wake.
+func (i *Instance) ResetNetworkManually() {
+	i.resetNetwork(true)
+}
+
+func (i *Instance) resetNetwork(manual bool) {
 	if !i.running() {
 		return
 	}
@@ -367,7 +376,7 @@ func (i *Instance) ResetNetwork() {
 	now := time.Now().UnixNano()
 	i.resetAccess.Lock()
 	automatic := trigger > i.resetAt && time.Duration(now-trigger) < automaticResetWindow
-	sameNetwork := automatic && key != "" && key == i.resetNetworkKey
+	sameNetwork := !manual && automatic && key != "" && key == i.resetNetworkKey
 	i.resetAt = now
 	i.resetNetworkKey = key
 	i.resetAccess.Unlock()
@@ -376,6 +385,11 @@ func (i *Instance) ResetNetwork() {
 		return
 	}
 	network.ResetNetwork(i.handle.ctx)
+	// A full network reset invalidates DNS answers as well as transport connections.
+	// Keep the lightweight same-network wake path unchanged.
+	if dnsRouter := service.FromContext[adapter.DNSRouter](i.handle.ctx); dnsRouter != nil {
+		dnsRouter.ClearCache()
+	}
 	i.xray.Recycle(xrayRecycleCooldown)
 }
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	stdlog "log"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -93,8 +94,8 @@ type Instance struct {
 	interfaceMonitor  tun.DefaultInterfaceMonitor
 	interfaceCallback *list.Element[tun.DefaultInterfaceUpdateCallback]
 	interfaceAccess   sync.Mutex
-	interfaceName     string
-	interfaceIndex    int
+	interfaceKey      string
+	interfaceLost     bool
 
 	wokeAt          atomic.Int64
 	resetAccess     sync.Mutex
@@ -215,25 +216,33 @@ func (i *Instance) watchDefaultInterface(monitor tun.DefaultInterfaceMonitor) {
 		return
 	}
 	if current := monitor.DefaultInterface(); current != nil {
-		i.interfaceName, i.interfaceIndex = current.Name, current.Index
+		i.interfaceKey = interfaceNetworkKey(current)
 	}
 	i.interfaceMonitor = monitor
 	i.interfaceCallback = monitor.RegisterCallback(i.defaultInterfaceUpdated)
 }
 
-// sing-box resets its own connections on every update, but Xray's pooled transports only go stale when the default
-// interface moves to another one; a loss alone, or the same interface coming back, leaves Xray alone.
+// Recycle Xray when the effective interface or its addresses change.
+// A transient loss alone does not recycle it; recovery does, even on the same interface.
 func (i *Instance) defaultInterfaceUpdated(defaultInterface *control.Interface, _ int) {
-	if defaultInterface == nil {
-		return
-	}
-	i.interfaceAccess.Lock()
-	switched := i.interfaceName != "" && (i.interfaceName != defaultInterface.Name || i.interfaceIndex != defaultInterface.Index)
-	i.interfaceName, i.interfaceIndex = defaultInterface.Name, defaultInterface.Index
-	i.interfaceAccess.Unlock()
-	if switched {
+	if i.updateInterfaceIdentity(defaultInterface) {
 		go i.xray.Recycle(xrayRecycleCooldown)
 	}
+}
+
+func (i *Instance) updateInterfaceIdentity(defaultInterface *control.Interface) bool {
+	i.interfaceAccess.Lock()
+	if defaultInterface == nil {
+		i.interfaceLost = i.interfaceKey != ""
+		i.interfaceAccess.Unlock()
+		return false
+	}
+	key := interfaceNetworkKey(defaultInterface)
+	switched := i.interfaceKey != "" && (i.interfaceLost || i.interfaceKey != key)
+	i.interfaceLost = false
+	i.interfaceKey = key
+	i.interfaceAccess.Unlock()
+	return switched
 }
 
 func (i *Instance) Start() error {
@@ -403,15 +412,27 @@ func defaultNetworkKey(network adapter.NetworkManager) string {
 	if network.InterfaceMonitor() == nil {
 		return ""
 	}
-	defaultInterface := network.DefaultNetworkInterface()
+	current := network.DefaultNetworkInterface()
+	if current == nil {
+		return ""
+	}
+	return interfaceNetworkKey(&current.Interface)
+}
+
+func interfaceNetworkKey(defaultInterface *control.Interface) string {
 	if defaultInterface == nil {
 		return ""
 	}
 	addresses := make([]string, 0, len(defaultInterface.Addresses))
 	for _, address := range defaultInterface.Addresses {
+		if addr := address.Addr(); addr.Is6() && addr.As16()[0]&0xe0 == 0x20 {
+			// Privacy addresses within the same global IPv6 subnet do not imply a new network.
+			address = netip.PrefixFrom(addr, min(address.Bits(), 64)).Masked()
+		}
 		addresses = append(addresses, address.String())
 	}
 	slices.Sort(addresses)
+	addresses = slices.Compact(addresses)
 	return F.ToString(defaultInterface.Name, "/", defaultInterface.Index, "/", strings.Join(addresses, ","))
 }
 

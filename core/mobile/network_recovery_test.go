@@ -9,6 +9,7 @@ import (
 	"github.com/sagernet/sing/service"
 	_ "github.com/xtls/xray-core/main/distro/all"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -71,7 +72,7 @@ func TestInterfaceIdentityRecovery(t *testing.T) {
 	}
 	for _, step := range steps {
 		t.Run(step.name, func(t *testing.T) {
-			if got := i.updateInterfaceIdentity(step.iface); got != step.want {
+			if got, _ := i.updateInterfaceIdentityGeneration(step.iface); got != step.want {
 				t.Fatalf("recycle = %v, want %v", got, step.want)
 			}
 		})
@@ -150,7 +151,8 @@ func TestAutomaticXrayRecycleDoesNotRunOffline(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer stack.Close()
-		platform := &recyclePolicyPlatform{enabled: true}
+		platform := &recyclePolicyPlatform{}
+		platform.enabled.Store(true)
 		i := &Instance{xray: stack, wrapper: &platformInterfaceWrapper{iif: platform}}
 		a := &control.Interface{Name: "wlan0", Index: 3}
 		b := &control.Interface{Name: "rmnet0", Index: 4}
@@ -176,21 +178,51 @@ func TestAutomaticXrayRecycleDoesNotRunOffline(t *testing.T) {
 
 type recyclePolicyPlatform struct {
 	PlatformInterface
-	enabled bool
+	enabled atomic.Bool
 }
 
-func (p *recyclePolicyPlatform) ResetConnectionsOnNetworkChange() bool { return p.enabled }
+func (p *recyclePolicyPlatform) ResetConnectionsOnNetworkChange() bool { return p.enabled.Load() }
 
 func TestAutomaticXrayRecycleRejectsInitialOffline(t *testing.T) {
-	i := &Instance{wrapper: &platformInterfaceWrapper{iif: &recyclePolicyPlatform{enabled: true}}}
-	i.updateInterfaceIdentity(nil)
-	if i.automaticXrayRecycleAllowed() {
+	platform := &recyclePolicyPlatform{}
+	platform.enabled.Store(true)
+	i := &Instance{wrapper: &platformInterfaceWrapper{iif: platform}}
+	i.updateInterfaceIdentityGeneration(nil)
+	if i.automaticXrayRecycleAllowedForGeneration(i.currentInterfaceGeneration()) {
 		t.Fatal("automatic recycle allowed after explicit offline report")
 	}
-	if i.updateInterfaceIdentity(&control.Interface{Name: "wlan0", Index: 3}) {
+	if switched, _ := i.updateInterfaceIdentityGeneration(&control.Interface{Name: "wlan0", Index: 3}); switched {
 		t.Fatal("first connection must not recycle")
 	}
-	if !i.automaticXrayRecycleAllowed() {
+	if !i.automaticXrayRecycleAllowedForGeneration(i.currentInterfaceGeneration()) {
 		t.Fatal("automatic recycle blocked after first connection")
 	}
+}
+
+func TestAutomaticXrayRecycleRejectsStaleGeneration(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stack := new(xray.Stack)
+		if err := stack.Start(xray.StackOptions{NeedXray: true, Config: `{"outbounds":[{"protocol":"freedom","settings":{}}]}`}); err != nil {
+			t.Fatal(err)
+		}
+		defer stack.Close()
+		platform := &recyclePolicyPlatform{}
+		platform.enabled.Store(true)
+		i := &Instance{xray: stack, wrapper: &platformInterfaceWrapper{iif: platform}}
+		a := &control.Interface{Name: "wlan0", Index: 3}
+		b := &control.Interface{Name: "rmnet0", Index: 4}
+		i.defaultInterfaceUpdated(a, 0)
+		stack.Recycle(xrayRecycleCooldown)
+		original := stack.Instances()[0]
+		i.defaultInterfaceUpdated(b, 0)
+		synctest.Wait()
+		platform.enabled.Store(false)
+		i.defaultInterfaceUpdated(a, 0)
+		platform.enabled.Store(true)
+		time.Sleep(2 * xrayRecycleCooldown)
+		synctest.Wait()
+		if stack.Instances()[0] != original {
+			t.Fatal("stale automatic recycle survived A-B-A transition")
+		}
+	})
 }

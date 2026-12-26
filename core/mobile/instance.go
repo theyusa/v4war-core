@@ -91,11 +91,12 @@ type Instance struct {
 	routeRules  []option.Rule
 	ruleSetTags []string
 
-	interfaceMonitor  tun.DefaultInterfaceMonitor
-	interfaceCallback *list.Element[tun.DefaultInterfaceUpdateCallback]
-	interfaceAccess   sync.Mutex
-	interfaceKey      string
-	interfaceLost     bool
+	interfaceMonitor    tun.DefaultInterfaceMonitor
+	interfaceCallback   *list.Element[tun.DefaultInterfaceUpdateCallback]
+	interfaceAccess     sync.Mutex
+	interfaceKey        string
+	interfaceLost       bool
+	interfaceGeneration uint64
 
 	wokeAt          atomic.Int64
 	resetAccess     sync.Mutex
@@ -225,33 +226,46 @@ func (i *Instance) watchDefaultInterface(monitor tun.DefaultInterfaceMonitor) {
 // Recycle Xray when the effective interface or its addresses change.
 // A transient loss alone does not recycle it; recovery does, even on the same interface.
 func (i *Instance) defaultInterfaceUpdated(defaultInterface *control.Interface, _ int) {
-	if i.updateInterfaceIdentity(defaultInterface) && i.wrapper.ResetConnectionsOnNetworkChange() {
-		go i.xray.RecycleIf(xrayRecycleCooldown, i.automaticXrayRecycleAllowed)
+	switched, generation := i.updateInterfaceIdentityGeneration(defaultInterface)
+	if switched && i.wrapper.ResetConnectionsOnNetworkChange() {
+		go i.xray.RecycleIf(xrayRecycleCooldown, func() bool { return i.automaticXrayRecycleAllowedForGeneration(generation) })
 	}
 }
 
-func (i *Instance) automaticXrayRecycleAllowed() bool {
+func (i *Instance) currentInterfaceGeneration() uint64 {
+	i.interfaceAccess.Lock()
+	defer i.interfaceAccess.Unlock()
+	return i.interfaceGeneration
+}
+
+func (i *Instance) automaticXrayRecycleAllowedForGeneration(generation uint64) bool {
 	if !i.wrapper.ResetConnectionsOnNetworkChange() {
 		return false
 	}
 	i.interfaceAccess.Lock()
 	defer i.interfaceAccess.Unlock()
-	return !i.interfaceLost
+	return !i.interfaceLost && i.interfaceGeneration == generation
 }
 
-func (i *Instance) updateInterfaceIdentity(defaultInterface *control.Interface) bool {
+func (i *Instance) updateInterfaceIdentityGeneration(defaultInterface *control.Interface) (bool, uint64) {
 	i.interfaceAccess.Lock()
+	defer i.interfaceAccess.Unlock()
 	if defaultInterface == nil {
+		if !i.interfaceLost {
+			i.interfaceGeneration++
+		}
 		i.interfaceLost = true
-		i.interfaceAccess.Unlock()
-		return false
+		return false, i.interfaceGeneration
 	}
 	key := interfaceNetworkKey(defaultInterface)
-	switched := i.interfaceKey != "" && (i.interfaceLost || i.interfaceKey != key)
+	changed := i.interfaceLost || i.interfaceKey != key
+	switched := i.interfaceKey != "" && changed
+	if changed {
+		i.interfaceGeneration++
+	}
 	i.interfaceLost = false
 	i.interfaceKey = key
-	i.interfaceAccess.Unlock()
-	return switched
+	return switched, i.interfaceGeneration
 }
 
 func (i *Instance) Start() error {
@@ -416,6 +430,7 @@ func (i *Instance) resetNetwork(reason resetReason) {
 	if !i.running() {
 		return
 	}
+	generation := i.currentInterfaceGeneration()
 	network := i.handle.Network()
 	key := defaultNetworkKey(network)
 	trigger := max(i.wokeAt.Load(), i.wrapper.reportedAt.Load())
@@ -435,7 +450,7 @@ func (i *Instance) resetNetwork(reason resetReason) {
 	if reason == resetManual {
 		i.xray.Recycle(xrayRecycleCooldown)
 	} else {
-		i.xray.RecycleIf(xrayRecycleCooldown, i.automaticXrayRecycleAllowed)
+		i.xray.RecycleIf(xrayRecycleCooldown, func() bool { return i.automaticXrayRecycleAllowedForGeneration(generation) })
 	}
 }
 

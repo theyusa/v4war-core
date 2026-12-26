@@ -64,21 +64,25 @@ func (m *platformDefaultInterfaceMonitor) UpdateNetworkPath(networkPath string) 
 
 // libbox's FixAndroidStack path (golang/go#68760) made unconditional: the call arrives on a Java
 // thread, so the update runs on a fresh goroutine and the caller waits for it.
-func (m *platformDefaultInterfaceMonitor) UpdateDefaultInterface(interfaceName string, interfaceIndex32 int32, isExpensive bool, isConstrained bool) {
+func (m *platformDefaultInterfaceMonitor) UpdateDefaultInterface(interfaceName string, interfaceIndex32 int32, isExpensive bool, isConstrained bool) error {
 	m.reportedAt.Store(time.Now().UnixNano())
-	done := make(chan struct{})
+	done := make(chan error, 1)
 	go func() {
-		m.updateDefaultInterface(interfaceName, interfaceIndex32, isExpensive, isConstrained)
-		close(done)
+		done <- m.updateDefaultInterface(interfaceName, interfaceIndex32, isExpensive, isConstrained)
 	}()
-	<-done
+	return <-done
 }
 
-func (m *platformDefaultInterfaceMonitor) updateDefaultInterface(interfaceName string, interfaceIndex32 int32, isExpensive bool, isConstrained bool) {
+func (m *platformDefaultInterfaceMonitor) updateDefaultInterface(interfaceName string, interfaceIndex32 int32, isExpensive bool, isConstrained bool) error {
+	m.defaultInterfaceAccess.Lock()
 	m.isExpensive = isExpensive
 	m.isConstrained = isConstrained
+	m.defaultInterfaceAccess.Unlock()
 	err := m.networkManager.UpdateInterfaces()
 	if err != nil {
+		if interfaceIndex32 != -1 {
+			return E.Cause(err, "update interfaces")
+		}
 		m.logger.Error(E.Cause(err, "update interfaces"))
 	}
 	m.defaultInterfaceAccess.Lock()
@@ -90,19 +94,22 @@ func (m *platformDefaultInterfaceMonitor) updateDefaultInterface(interfaceName s
 		for _, callback := range callbacks {
 			callback(nil, 0)
 		}
-		return
+		return nil
 	}
 	oldInterface := m.defaultInterface
 	newInterface, err := m.networkManager.InterfaceFinder().ByIndex(int(interfaceIndex32))
 	if err != nil {
 		m.defaultInterfaceAccess.Unlock()
-		m.logger.Error(E.Cause(err, "find updated interface: ", interfaceName))
-		return
+		return E.Cause(err, "find updated interface: ", interfaceName)
+	}
+	if newInterface == nil || newInterface.Name != interfaceName {
+		m.defaultInterfaceAccess.Unlock()
+		return E.New("interface index no longer matches ", interfaceName)
 	}
 	m.defaultInterface = newInterface
 	if m.defaultInterfaceInitialized && oldInterface != nil && oldInterface.Name == m.defaultInterface.Name && oldInterface.Index == m.defaultInterface.Index && reflect.DeepEqual(oldInterface.Addresses, newInterface.Addresses) {
 		m.defaultInterfaceAccess.Unlock()
-		return
+		return nil
 	}
 	m.defaultInterfaceInitialized = true
 	callbacks := m.callbacks.Array()
@@ -110,6 +117,7 @@ func (m *platformDefaultInterfaceMonitor) updateDefaultInterface(interfaceName s
 	for _, callback := range callbacks {
 		callback(newInterface, 0)
 	}
+	return nil
 }
 
 func (m *platformDefaultInterfaceMonitor) RegisterMyInterface(interfaceName string) {

@@ -57,7 +57,7 @@ func (c *ConnectionOwner) AndroidPackageNames() StringIterator {
 }
 
 type InterfaceUpdateListener interface {
-	UpdateDefaultInterface(interfaceName string, interfaceIndex int32, isExpensive bool, isConstrained bool)
+	UpdateDefaultInterface(interfaceName string, interfaceIndex int32, isExpensive bool, isConstrained bool) error
 	UpdateNetworkPath(networkPath string)
 }
 

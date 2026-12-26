@@ -131,6 +131,8 @@ func (w *platformInterfaceWrapper) NetworkInterfaces() ([]adapter.NetworkInterfa
 	for _, netInterface := range iteratorToArray[*NetworkInterface](interfaceIterator) {
 		w.defaultInterfaceAccess.Lock()
 		isDefault := netInterface.Name != w.myTunName && w.defaultInterface != nil && int(netInterface.Index) == w.defaultInterface.Index
+		expensive := netInterface.Metered || isDefault && w.isExpensive
+		constrained := isDefault && w.isConstrained
 		w.defaultInterfaceAccess.Unlock()
 		interfaces = append(interfaces, adapter.NetworkInterface{
 			Interface: control.Interface{

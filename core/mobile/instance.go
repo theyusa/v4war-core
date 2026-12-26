@@ -358,29 +358,62 @@ const automaticResetWindow = 10 * time.Second
 // its flow and Xray its transports: rebinding and recycling them would make a WireGuard peer behind a slow detour
 // start its handshake over after every wake. Any other reset, the user's included, is a full one.
 func (i *Instance) ResetNetwork() {
-	i.resetNetwork(false)
+	i.resetNetwork(resetAutomatic)
 }
 
 // ResetNetworkManually always runs full recovery, including immediately after a wake.
 func (i *Instance) ResetNetworkManually() {
-	i.resetNetwork(true)
+	i.resetNetwork(resetManual)
 }
 
-func (i *Instance) resetNetwork(manual bool) {
+// ResetNetworkIfAddressesChanged handles Android link-address updates on the same network.
+func (i *Instance) ResetNetworkIfAddressesChanged() {
+	i.resetNetwork(resetAddresses)
+}
+
+type resetReason int
+
+const (
+	resetAutomatic resetReason = iota
+	resetManual
+	resetAddresses
+)
+
+type resetAction int
+
+const (
+	skipReset resetAction = iota
+	resetFlows
+	resetFull
+)
+
+func (i *Instance) recordNetworkReset(reason resetReason, key string, trigger, now int64) resetAction {
+	i.resetAccess.Lock()
+	defer i.resetAccess.Unlock()
+	if reason == resetAddresses && (key == "" || key == i.resetNetworkKey) {
+		return skipReset
+	}
+	previous := i.resetNetworkKey
+	i.resetNetworkKey = key
+	automatic := trigger > i.resetAt && time.Duration(now-trigger) < automaticResetWindow
+	i.resetAt = now
+	if reason == resetAutomatic && automatic && key != "" && key == previous {
+		return resetFlows
+	}
+	return resetFull
+}
+
+func (i *Instance) resetNetwork(reason resetReason) {
 	if !i.running() {
 		return
 	}
 	network := i.handle.Network()
 	key := defaultNetworkKey(network)
 	trigger := max(i.wokeAt.Load(), i.wrapper.reportedAt.Load())
-	now := time.Now().UnixNano()
-	i.resetAccess.Lock()
-	automatic := trigger > i.resetAt && time.Duration(now-trigger) < automaticResetWindow
-	sameNetwork := !manual && automatic && key != "" && key == i.resetNetworkKey
-	i.resetAt = now
-	i.resetNetworkKey = key
-	i.resetAccess.Unlock()
-	if sameNetwork {
+	switch i.recordNetworkReset(reason, key, trigger, time.Now().UnixNano()) {
+	case skipReset:
+		return
+	case resetFlows:
 		i.resetConnections()
 		return
 	}

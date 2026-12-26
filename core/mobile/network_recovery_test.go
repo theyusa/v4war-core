@@ -180,3 +180,17 @@ type recyclePolicyPlatform struct {
 }
 
 func (p *recyclePolicyPlatform) ResetConnectionsOnNetworkChange() bool { return p.enabled }
+
+func TestAutomaticXrayRecycleRejectsInitialOffline(t *testing.T) {
+	i := &Instance{wrapper: &platformInterfaceWrapper{iif: &recyclePolicyPlatform{enabled: true}}}
+	i.updateInterfaceIdentity(nil)
+	if i.automaticXrayRecycleAllowed() {
+		t.Fatal("automatic recycle allowed after explicit offline report")
+	}
+	if i.updateInterfaceIdentity(&control.Interface{Name: "wlan0", Index: 3}) {
+		t.Fatal("first connection must not recycle")
+	}
+	if !i.automaticXrayRecycleAllowed() {
+		t.Fatal("automatic recycle blocked after first connection")
+	}
+}

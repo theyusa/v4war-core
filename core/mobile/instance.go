@@ -242,7 +242,7 @@ func (i *Instance) automaticXrayRecycleAllowed() bool {
 func (i *Instance) updateInterfaceIdentity(defaultInterface *control.Interface) bool {
 	i.interfaceAccess.Lock()
 	if defaultInterface == nil {
-		i.interfaceLost = i.interfaceKey != ""
+		i.interfaceLost = true
 		i.interfaceAccess.Unlock()
 		return false
 	}

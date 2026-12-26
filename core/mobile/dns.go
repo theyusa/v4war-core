@@ -161,21 +161,23 @@ func (p *platformTransport) Exchange(ctx context.Context, message *mDNS.Msg) (*m
 
 // The servers the default network lists, nil when it lists none.
 func (p *platformTransport) networkServers() (*networkServerSet, error) {
-	if p.networkManager == nil {
-		return nil, nil
-	}
-	defaultInterface := p.networkManager.DefaultNetworkInterface()
-	if defaultInterface == nil || len(defaultInterface.DNSServers) == 0 {
-		return nil, nil
-	}
-	servers := defaultInterface.DNSServers
+	servers := p.Environment()
 	serverSet := p.serverSet.Load()
-	if serverSet != nil && slices.Equal(serverSet.servers, servers) {
+	if serverSet == nil && len(servers) == 0 || serverSet != nil && slices.Equal(serverSet.servers, servers) {
 		return serverSet, nil
 	}
+
 	p.serverSetAccess.Lock()
 	defer p.serverSetAccess.Unlock()
+	// A query waiting for the lock must not rebuild a pool from a retired link snapshot.
+	servers = p.Environment()
 	serverSet = p.serverSet.Load()
+	if len(servers) == 0 {
+		if retired := p.serverSet.Swap(nil); retired != nil {
+			_ = retired.close()
+		}
+		return nil, nil
+	}
 	if serverSet != nil && slices.Equal(serverSet.servers, servers) {
 		return serverSet, nil
 	}

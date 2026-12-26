@@ -172,6 +172,11 @@ func (w *platformInterfaceWrapper) NetworkExtensionIncludeAllNetworks() bool {
 	return false
 }
 
+// ResetConnectionsOnNetworkChange is an optional policy consumed by the sing-box network monitor.
+func (w *platformInterfaceWrapper) ResetConnectionsOnNetworkChange() bool {
+	return w.iif.ResetConnectionsOnNetworkChange()
+}
+
 func (w *platformInterfaceWrapper) ClearDNSCache() {
 	w.iif.ClearDNSCache()
 }

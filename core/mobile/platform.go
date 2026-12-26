@@ -19,6 +19,7 @@ type PlatformInterface interface {
 	GetInterfaces() (NetworkInterfaceIterator, error)
 	ReadWIFIState() *WIFIState
 	ClearDNSCache()
+	ResetConnectionsOnNetworkChange() bool
 	SendNotification(notification *Notification) error
 	CancelNotification(identifier string, typeID int32) error
 	UsePlatformAutoRedirect() bool

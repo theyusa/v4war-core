@@ -225,7 +225,7 @@ func (i *Instance) watchDefaultInterface(monitor tun.DefaultInterfaceMonitor) {
 // Recycle Xray when the effective interface or its addresses change.
 // A transient loss alone does not recycle it; recovery does, even on the same interface.
 func (i *Instance) defaultInterfaceUpdated(defaultInterface *control.Interface, _ int) {
-	if i.updateInterfaceIdentity(defaultInterface) {
+	if i.updateInterfaceIdentity(defaultInterface) && i.wrapper.ResetConnectionsOnNetworkChange() {
 		go i.xray.Recycle(xrayRecycleCooldown)
 	}
 }

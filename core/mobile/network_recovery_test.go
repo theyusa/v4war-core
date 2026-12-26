@@ -1,13 +1,17 @@
 package mobile
 
 import (
+	"V4WarLiteCore/internal/xray"
 	mdns "github.com/miekg/dns"
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing/common/control"
 	"github.com/sagernet/sing/service"
+	_ "github.com/xtls/xray-core/main/distro/all"
 	"net/netip"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 func TestInterfaceNetworkKey(t *testing.T) {
@@ -137,3 +141,42 @@ func TestManualResetClearsRouterReverseMapping(t *testing.T) {
 	}
 	query()
 }
+
+// The queued automatic recycle must not retire live Xray sessions after network loss.
+func TestAutomaticXrayRecycleDoesNotRunOffline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stack := new(xray.Stack)
+		if err := stack.Start(xray.StackOptions{NeedXray: true, Config: `{"outbounds":[{"protocol":"freedom","settings":{}}]}`}); err != nil {
+			t.Fatal(err)
+		}
+		defer stack.Close()
+		platform := &recyclePolicyPlatform{enabled: true}
+		i := &Instance{xray: stack, wrapper: &platformInterfaceWrapper{iif: platform}}
+		a := &control.Interface{Name: "wlan0", Index: 3}
+		b := &control.Interface{Name: "rmnet0", Index: 4}
+		i.defaultInterfaceUpdated(a, 0)
+		stack.Recycle(xrayRecycleCooldown)
+		original := stack.Instances()[0]
+		i.defaultInterfaceUpdated(b, 0)
+		synctest.Wait()
+		i.defaultInterfaceUpdated(nil, 0)
+		time.Sleep(2 * xrayRecycleCooldown)
+		synctest.Wait()
+		if stack.Instances()[0] != original {
+			t.Fatal("queued automatic recycle ran while offline")
+		}
+		i.defaultInterfaceUpdated(b, 0)
+		time.Sleep(2 * xrayRecycleCooldown)
+		synctest.Wait()
+		if stack.Instances()[0] == original {
+			t.Fatal("recovery did not recycle Xray")
+		}
+	})
+}
+
+type recyclePolicyPlatform struct {
+	PlatformInterface
+	enabled bool
+}
+
+func (p *recyclePolicyPlatform) ResetConnectionsOnNetworkChange() bool { return p.enabled }

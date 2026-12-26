@@ -226,8 +226,17 @@ func (i *Instance) watchDefaultInterface(monitor tun.DefaultInterfaceMonitor) {
 // A transient loss alone does not recycle it; recovery does, even on the same interface.
 func (i *Instance) defaultInterfaceUpdated(defaultInterface *control.Interface, _ int) {
 	if i.updateInterfaceIdentity(defaultInterface) && i.wrapper.ResetConnectionsOnNetworkChange() {
-		go i.xray.Recycle(xrayRecycleCooldown)
+		go i.xray.RecycleIf(xrayRecycleCooldown, i.automaticXrayRecycleAllowed)
 	}
+}
+
+func (i *Instance) automaticXrayRecycleAllowed() bool {
+	if !i.wrapper.ResetConnectionsOnNetworkChange() {
+		return false
+	}
+	i.interfaceAccess.Lock()
+	defer i.interfaceAccess.Unlock()
+	return !i.interfaceLost
 }
 
 func (i *Instance) updateInterfaceIdentity(defaultInterface *control.Interface) bool {
@@ -423,7 +432,11 @@ func (i *Instance) resetNetwork(reason resetReason) {
 	if dnsRouter := service.FromContext[adapter.DNSRouter](i.handle.ctx); dnsRouter != nil {
 		dnsRouter.ClearCache()
 	}
-	i.xray.Recycle(xrayRecycleCooldown)
+	if reason == resetManual {
+		i.xray.Recycle(xrayRecycleCooldown)
+	} else {
+		i.xray.RecycleIf(xrayRecycleCooldown, i.automaticXrayRecycleAllowed)
+	}
 }
 
 // NetworkManager.ResetNetwork without the WireGuard rebind.

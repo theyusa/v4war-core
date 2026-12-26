@@ -62,10 +62,11 @@ type StackOptions struct {
 type Stack struct {
 	boxCtx BoxContext
 
-	mu             sync.Mutex
-	closed         bool
-	recycledAt     time.Time
-	pendingRecycle *time.Timer
+	mu                    sync.Mutex
+	closed                bool
+	recycledAt            time.Time
+	pendingRecycle        *time.Timer
+	pendingRecycleAllowed func() bool
 
 	// What the eager instance was started from, to replace it in place.
 	config  string
@@ -148,6 +149,11 @@ func (s *Stack) Instances() []*core.Instance {
 
 // Retires every live instance at most once per cooldown: a gate starts a fresh one on demand, the eager one restarts at once as no gate holds its ports.
 func (s *Stack) Recycle(cooldown time.Duration) {
+	s.RecycleIf(cooldown, nil)
+}
+
+// RecycleIf revalidates automatic requests when the cooldown expires. Manual requests take precedence.
+func (s *Stack) RecycleIf(cooldown time.Duration, allowed func() bool) {
 	if s == nil {
 		return
 	}
@@ -156,8 +162,12 @@ func (s *Stack) Recycle(cooldown time.Duration) {
 	if s.closed {
 		return
 	}
+	if allowed != nil && !allowed() {
+		return
+	}
 	if remaining := cooldown - time.Since(s.recycledAt); remaining > 0 {
 		if s.pendingRecycle == nil {
+			s.pendingRecycleAllowed = allowed
 			var timer *time.Timer
 			timer = time.AfterFunc(remaining, func() {
 				s.mu.Lock()
@@ -166,10 +176,16 @@ func (s *Stack) Recycle(cooldown time.Duration) {
 				if s.pendingRecycle != timer {
 					return
 				}
+				allowed := s.pendingRecycleAllowed
 				s.pendingRecycle = nil
-				s.recycleLocked()
+				s.pendingRecycleAllowed = nil
+				if allowed == nil || allowed() {
+					s.recycleLocked()
+				}
 			})
 			s.pendingRecycle = timer
+		} else if s.pendingRecycleAllowed != nil {
+			s.pendingRecycleAllowed = allowed
 		}
 		return
 	}
@@ -181,6 +197,7 @@ func (s *Stack) cancelPendingRecycleLocked() {
 	if s.pendingRecycle != nil {
 		s.pendingRecycle.Stop()
 		s.pendingRecycle = nil
+		s.pendingRecycleAllowed = nil
 	}
 }
 

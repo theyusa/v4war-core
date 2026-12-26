@@ -1,6 +1,7 @@
 package xray
 
 import (
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -68,4 +69,34 @@ func TestRecycleCooldown(t *testing.T) {
 		synctest.Wait()
 		check(2)
 	})
+}
+
+func TestConditionalRecycleCooldown(t *testing.T) {
+	for _, manual := range []bool{false, true} {
+		name := "automatic"
+		if manual {
+			name = "manual precedence"
+		}
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := new(Stack)
+				defer s.Close()
+				s.Recycle(time.Second)
+				initial := s.recycledAt
+				var allowed atomic.Bool
+				allowed.Store(true)
+				s.RecycleIf(time.Second, func() bool { return allowed.Load() })
+				if manual {
+					s.Recycle(time.Second)
+					s.RecycleIf(time.Second, func() bool { return allowed.Load() })
+				}
+				allowed.Store(false)
+				time.Sleep(2 * time.Second)
+				synctest.Wait()
+				if changed := !s.recycledAt.Equal(initial); changed != manual {
+					t.Fatalf("recycled=%v, want %v", changed, manual)
+				}
+			})
+		})
+	}
 }

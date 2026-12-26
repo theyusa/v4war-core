@@ -148,8 +148,10 @@ func (w *platformInterfaceWrapper) NetworkInterfaces() ([]adapter.NetworkInterfa
 				gateway, _ := netip.ParseAddr(it)
 				return gateway.Unmap().WithZone("")
 			}), netip.Addr.IsValid),
-			Expensive:   netInterface.Metered || isDefault && w.isExpensive,
-			Constrained: isDefault && w.isConstrained,
+			PhysicalIPv4: adapter.PhysicalIPState(netInterface.PhysicalIPv4),
+			PhysicalIPv6: adapter.PhysicalIPState(netInterface.PhysicalIPv6),
+			Expensive:    expensive,
+			Constrained:  constrained,
 		})
 	}
 	interfaces = common.UniqBy(interfaces, func(it adapter.NetworkInterface) string {

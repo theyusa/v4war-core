@@ -73,11 +73,11 @@ func (h *boxHandle) Context() context.Context {
 }
 
 type Instance struct {
-	platform PlatformInterface
-	wrapper  *platformInterfaceWrapper
-	handle   *boxHandle
-	cancel   context.CancelFunc
-	xray     *xray.Stack
+	protectorOwner *protectorState
+	wrapper        *platformInterfaceWrapper
+	handle         *boxHandle
+	cancel         context.CancelFunc
+	xray           *xray.Stack
 
 	pauseManager   pause.Manager
 	outbounds      adapter.OutboundManager
@@ -134,7 +134,13 @@ func NewInstance(platform PlatformInterface, options *StartOptions) (*Instance, 
 			stdlog.Println("Start Xray:", options.XrayConfig)
 		}
 	}
-	installProtector(platform)
+	owner := acquireProtector(platform, false)
+	var instance *Instance
+	defer func() {
+		if instance == nil {
+			releaseProtector(owner)
+		}
+	}()
 
 	// No Egress: BindToDevice needs CAP_NET_RAW, which an app never has; the protect controller covers the plain dial path.
 	xrayStack := new(xray.Stack)
@@ -190,8 +196,8 @@ func NewInstance(platform PlatformInterface, options *StartOptions) (*Instance, 
 			}
 		}
 	}
-	instance := &Instance{
-		platform:       platform,
+	instance = &Instance{
+		protectorOwner: owner,
 		wrapper:        wrapper,
 		handle:         &boxHandle{ctx: ctx, Box: boxInstance},
 		cancel:         cancel,
@@ -335,7 +341,7 @@ func (i *Instance) Close() error {
 	err := closeBoxWithTimeout(i.cancel, i.handle.Box, boxCloseTimeout, true)
 	i.urlTestHistory.Close()
 	i.xray.Close()
-	releaseProtector(i.platform)
+	releaseProtector(i.protectorOwner)
 	return err
 }
 

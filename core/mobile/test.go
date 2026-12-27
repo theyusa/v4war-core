@@ -101,16 +101,26 @@ type SpeedTestHandler interface {
 	OnDone()
 }
 
+type probeEnvironment struct {
+	*testenv.Env[*boxHandle]
+	protectorOwner *protectorState
+}
+
+func (e *probeEnvironment) Close() {
+	defer releaseProtector(e.protectorOwner)
+	e.Env.Close()
+}
+
 // The probe box gets no PlatformLogWriter: it shares no cache.db and keeps no accounting.
-func prepareTestEnv(current *Instance, testCurrent bool, platform PlatformInterface, request *TestRequest) (*testenv.Env[*boxHandle], error) {
+func prepareTestEnv(current *Instance, testCurrent bool, platform PlatformInterface, request *TestRequest) (*probeEnvironment, error) {
 	if testCurrent {
 		if current == nil || !current.running() {
 			return nil, errInstanceNotRunning
 		}
-		return testenv.Current(current.handle, request.tags, request.UseDefaultOutbound), nil
+		return &probeEnvironment{Env: testenv.Current(current.handle, request.tags, request.UseDefaultOutbound)}, nil
 	}
 
-	installProtector(platform)
+	owner := acquireProtector(platform, true)
 
 	envRequest := testenv.Request{
 		NeedXray:           request.NeedXray,
@@ -121,7 +131,7 @@ func prepareTestEnv(current *Instance, testCurrent bool, platform PlatformInterf
 		UseDefaultOutbound: request.UseDefaultOutbound,
 	}
 	// No egress, as for the running instance: the protect controller covers the probe's Xray sockets.
-	return testenv.Prepare(envRequest, nil, func(publish func(context.Context)) (*boxHandle, func(), error) {
+	env, err := testenv.Prepare(envRequest, nil, func(publish func(context.Context)) (*boxHandle, func(), error) {
 		var platformInterface adapter.PlatformInterface
 		if platform != nil {
 			platformInterface = newPlatformInterfaceWrapper(platform)
@@ -153,6 +163,11 @@ func prepareTestEnv(current *Instance, testCurrent bool, platform PlatformInterf
 		}
 		return &boxHandle{ctx: ctx, Box: boxInstance}, closeBox, nil
 	})
+	if err != nil {
+		releaseProtector(owner)
+		return nil, err
+	}
+	return &probeEnvironment{Env: env, protectorOwner: owner}, nil
 }
 
 func errorString(err error) string {

@@ -77,15 +77,17 @@ func (w *platformInterfaceWrapper) OpenInterface(options *tun.Options, platformO
 	if err != nil {
 		return nil, E.Cause(err, "query tun name")
 	}
-	options.InterfaceMonitor.RegisterMyInterface(options.Name)
-	dupFd, err := dup(int(tunFd))
+	tunInterface, err := newPlatformTun(int(tunFd), *options)
 	if err != nil {
-		return nil, E.Cause(err, "dup tun file descriptor")
+		return nil, err
 	}
-	options.FileDescriptor = dupFd
+	addresses := myTunAddress(options)
+	w.defaultInterfaceAccess.Lock()
 	w.myTunName = options.Name
-	w.myTunAddress = myTunAddress(options)
-	return tun.New(*options)
+	w.myTunAddress = addresses
+	w.defaultInterfaceAccess.Unlock()
+	options.InterfaceMonitor.RegisterMyInterface(options.Name)
+	return tunInterface, nil
 }
 
 func (w *platformInterfaceWrapper) ProcessPlatformOptions(options option.TunPlatformOptions) error {
@@ -104,6 +106,8 @@ func myTunAddress(options *tun.Options) []netip.Addr {
 }
 
 func (w *platformInterfaceWrapper) MyInterfaceAddress() []netip.Addr {
+	w.defaultInterfaceAccess.Lock()
+	defer w.defaultInterfaceAccess.Unlock()
 	return w.myTunAddress
 }
 

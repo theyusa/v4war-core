@@ -6,6 +6,7 @@ import (
 	"syscall"
 	"unsafe"
 
+	tun "github.com/sagernet/sing-tun"
 	"golang.org/x/sys/unix"
 )
 
@@ -25,8 +26,20 @@ func getTunnelName(fd int32) (string, error) {
 	return unix.ByteSliceToString(ifr[:]), nil
 }
 
-func dup(fd int) (int, error) {
-	return syscall.Dup(fd)
+func newPlatformTun(fd int, options tun.Options) (tun.Tun, error) {
+	// sing-tun treats descriptor 0 as a request to open a new TUN.
+	dupFd, err := unix.FcntlInt(uintptr(fd), unix.F_DUPFD_CLOEXEC, 1)
+	if err != nil {
+		return nil, fmt.Errorf("dup tun file descriptor: %w", err)
+	}
+	options.FileDescriptor = dupFd
+	tunInterface, err := tun.New(options)
+	if err != nil {
+		// sing-tun takes ownership of an existing descriptor only on success.
+		_ = unix.Close(dupFd)
+		return nil, err
+	}
+	return tunInterface, nil
 }
 
 // copied from net.linkFlags

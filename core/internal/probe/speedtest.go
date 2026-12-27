@@ -186,6 +186,10 @@ func simpleDownloadTest(ctx context.Context, dialer func(ctx context.Context, ne
 			return
 		}
 		defer resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			downloadErr = fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)
+			return
+		}
 		latencyMs.Store(int32(time.Since(reqStart).Milliseconds()))
 		startNs.Store(time.Now().UnixNano())
 		_, _ = io.Copy(&counted, resp.Body)

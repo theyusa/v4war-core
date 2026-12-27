@@ -80,6 +80,7 @@ func (p *logPump) push(level int32, message string) bool {
 		limit = defaultLogQueueLines
 	}
 	if len(p.pending) >= limit {
+		p.pending[0] = logEntry{}
 		p.pending = p.pending[1:]
 	}
 	p.pending = append(p.pending, logEntry{level: level, message: message})

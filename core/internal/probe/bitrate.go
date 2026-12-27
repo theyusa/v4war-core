@@ -28,5 +28,8 @@ func BrateToStr(brate float64) string {
 
 func CalculateBRate(bytes float64, startTime time.Time) float64 {
 	elapsed := time.Since(startTime).Seconds()
+	if elapsed <= 0 {
+		return 0
+	}
 	return bytes / elapsed
 }

@@ -214,6 +214,9 @@ func (p *platformTransport) networkServers() (*networkServerSet, error) {
 
 // Each attempt walks the servers in order, as local_shared.go does for resolv.conf.
 func (s *networkServerSet) exchange(ctx context.Context, message *mDNS.Msg) (*mDNS.Msg, error) {
+	if message == nil || len(message.Question) == 0 {
+		return nil, E.New("empty DNS question")
+	}
 	fqdn := message.Question[0].Name
 	exchangers := make([]transport.AsyncExchanger, 0, networkDNSAttempts*len(s.transports))
 	for range networkDNSAttempts {
@@ -247,8 +250,13 @@ func (s *networkServerSet) close() error {
 // The Kotlin resolver runs on its own goroutine so a stalled platform call cannot hold the DNS
 // router past the query's context.
 func (p *platformTransport) exchangePlatform(ctx context.Context, message *mDNS.Msg) (*mDNS.Msg, error) {
+	if message == nil || len(message.Question) == 0 {
+		return nil, E.New("empty DNS question")
+	}
+	callCtx, cancelCall := context.WithCancel(ctx)
+	defer cancelCall()
 	response := &ExchangeContext{
-		context: ctx,
+		context: callCtx,
 	}
 	if p.iif.Raw() {
 		messageBytes, err := message.Pack()
@@ -321,6 +329,9 @@ type ExchangeContext struct {
 }
 
 func (c *ExchangeContext) OnCancel(callback Func) {
+	if callback == nil || c.context == nil {
+		return
+	}
 	go func() {
 		<-c.context.Done()
 		callback.Invoke()

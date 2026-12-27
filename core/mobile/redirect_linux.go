@@ -190,6 +190,7 @@ func NewAutoRedirectService(options []byte, handler AutoRedirectHandler) (AutoRe
 	}
 	err = autoRedirect.Start()
 	if err != nil {
+		_ = autoRedirect.Close()
 		_ = session.Close()
 		return nil, E.Cause(err, "start auto-redirect")
 	}

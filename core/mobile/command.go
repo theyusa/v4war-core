@@ -136,6 +136,7 @@ func (i *Instance) syncOutboundTrafficLocked() {
 				continue
 			}
 			var seenTags [8]string
+			var overflowTags map[string]struct{}
 			tagCount := 0
 			addTag := func(tag string) {
 				if tag == "" {
@@ -149,6 +150,14 @@ func (i *Instance) syncOutboundTrafficLocked() {
 				if tagCount < len(seenTags) {
 					seenTags[tagCount] = tag
 					tagCount++
+				} else {
+					if overflowTags == nil {
+						overflowTags = make(map[string]struct{})
+					}
+					if _, dup := overflowTags[tag]; dup {
+						return
+					}
+					overflowTags[tag] = struct{}{}
 				}
 				pending := i.outboundTraffic[tag]
 				pending.uplink += dUp

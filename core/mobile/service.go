@@ -143,7 +143,10 @@ func (w *platformInterfaceWrapper) NetworkInterfaces() ([]adapter.NetworkInterfa
 				Index:     int(netInterface.Index),
 				MTU:       int(netInterface.MTU),
 				Name:      netInterface.Name,
-				Addresses: common.Map(iteratorToArray[string](netInterface.Addresses), netip.MustParsePrefix),
+				Addresses: common.Filter(common.Map(iteratorToArray[string](netInterface.Addresses), func(it string) netip.Prefix {
+					prefix, _ := netip.ParsePrefix(it)
+					return prefix
+				}), netip.Prefix.IsValid),
 				Flags:     linkFlags(uint32(netInterface.Flags)),
 			},
 			Type:       C.InterfaceType(netInterface.Type),

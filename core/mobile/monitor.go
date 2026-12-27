@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"reflect"
+	"slices"
 	"time"
 
 	tun "github.com/sagernet/sing-tun"
@@ -129,5 +130,5 @@ func (m *platformDefaultInterfaceMonitor) RegisterMyInterface(interfaceName stri
 func (m *platformDefaultInterfaceMonitor) MyInterfaces() []string {
 	m.defaultInterfaceAccess.Lock()
 	defer m.defaultInterfaceAccess.Unlock()
-	return m.myInterfaces
+	return slices.Clone(m.myInterfaces)
 }

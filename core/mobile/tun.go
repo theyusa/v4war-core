@@ -163,17 +163,29 @@ func (o *tunOptions) IsHTTPProxyEnabled() bool {
 }
 
 func (o *tunOptions) GetHTTPProxyServer() string {
+	if o.TunPlatformOptions.HTTPProxy == nil {
+		return ""
+	}
 	return o.TunPlatformOptions.HTTPProxy.Server
 }
 
 func (o *tunOptions) GetHTTPProxyServerPort() int32 {
+	if o.TunPlatformOptions.HTTPProxy == nil {
+		return 0
+	}
 	return int32(o.TunPlatformOptions.HTTPProxy.ServerPort)
 }
 
 func (o *tunOptions) GetHTTPProxyBypassDomain() StringIterator {
+	if o.TunPlatformOptions.HTTPProxy == nil {
+		return newIterator[string](nil)
+	}
 	return newIterator(o.TunPlatformOptions.HTTPProxy.BypassDomain)
 }
 
 func (o *tunOptions) GetHTTPProxyMatchDomain() StringIterator {
+	if o.TunPlatformOptions.HTTPProxy == nil {
+		return newIterator[string](nil)
+	}
 	return newIterator(o.TunPlatformOptions.HTTPProxy.MatchDomain)
 }

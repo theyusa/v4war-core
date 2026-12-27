@@ -145,11 +145,23 @@ func runBatch[T any](ctx context.Context, i Box, outboundTags []string, maxConcu
 		}
 
 		time.Sleep(2 * time.Millisecond) // don't spawn goroutines too quickly
-		limiter <- struct{}{}
+		select {
+		case limiter <- struct{}{}:
+		case <-ctx.Done():
+			store(tag, probe.fail(tag, ErrTestAborted))
+			wg.Done()
+			continue
+		}
 		go func(t string) {
 			defer wg.Done()
 			defer func() { <-limiter }()
 
+			if outbounds == nil {
+				res := probe.fail(t, fmt.Errorf("outbound manager unavailable"))
+				store(t, res)
+				probe.publish(res)
+				return
+			}
 			outbound, found := outbounds.Outbound(t)
 			err := xrayFailures[t]
 			if !found {

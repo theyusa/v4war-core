@@ -16,6 +16,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
 
       - name: Setup Go 1.27
@@ -31,33 +32,37 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          XRAY_SHA=$(gh api repos/theyusa/v4war-xray-core/commits/main --jq .sha)
-          SINGBOX_SHA=$(gh api repos/theyusa/v4war-sing-box/commits/main --jq .sha)
+          read -r XRAY_SHA XRAY_DATE < <(gh api repos/theyusa/v4war-xray-core/commits/main --jq '[.sha, .commit.committer.date] | @tsv')
+          read -r SINGBOX_SHA SINGBOX_DATE < <(gh api repos/theyusa/v4war-sing-box/commits/main --jq '[.sha, .commit.committer.date] | @tsv')
           XRAY_SHORT=${XRAY_SHA:0:12}
           SINGBOX_SHORT=${SINGBOX_SHA:0:12}
+          XRAY_TS=$(date -u -d "$XRAY_DATE" +"%Y%m%d%H%M%S")
+          SINGBOX_TS=$(date -u -d "$SINGBOX_DATE" +"%Y%m%d%H%M%S")
+          XRAY_VER="v0.0.0-${XRAY_TS}-${XRAY_SHORT}"
+          SINGBOX_VER="v1.14.9-0.${SINGBOX_TS}-${SINGBOX_SHORT}"
           echo "xray_sha=$XRAY_SHA" >> "$GITHUB_OUTPUT"
           echo "singbox_sha=$SINGBOX_SHA" >> "$GITHUB_OUTPUT"
+          echo "xray_ver=$XRAY_VER" >> "$GITHUB_OUTPUT"
+          echo "singbox_ver=$SINGBOX_VER" >> "$GITHUB_OUTPUT"
 
-          if grep -q "github.com/theyusa/v4war-xray-core .*-${XRAY_SHORT}" core/go.mod && \
-             grep -q "github.com/theyusa/v4war-sing-box .*-${SINGBOX_SHORT}" core/go.mod; then
+          if grep -q "github.com/theyusa/v4war-xray-core ${XRAY_VER}" core/go.mod && \
+             grep -q "github.com/theyusa/v4war-sing-box ${SINGBOX_VER}" core/go.mod; then
             echo "needs_update=false" >> "$GITHUB_OUTPUT"
-            echo "core/go.mod already matches xray=$XRAY_SHORT and sing-box=$SINGBOX_SHORT"
+            echo "core/go.mod already matches xray=$XRAY_VER and sing-box=$SINGBOX_VER"
           else
             echo "needs_update=true" >> "$GITHUB_OUTPUT"
-            echo "Update needed: xray=$XRAY_SHORT sing-box=$SINGBOX_SHORT"
+            echo "Update needed: xray=$XRAY_VER sing-box=$SINGBOX_VER"
           fi
 
       - name: Update core/go.mod and core/go.sum
         if: steps.check.outputs.needs_update == 'true'
         working-directory: core
-        env:
-          GOPROXY: direct
         run: |
           set -euo pipefail
-          go mod edit \
-            -replace="github.com/xtls/xray-core=github.com/theyusa/v4war-xray-core@${{ steps.check.outputs.xray_sha }}" \
-            -replace="github.com/sagernet/sing-box=github.com/theyusa/v4war-sing-box@${{ steps.check.outputs.singbox_sha }}"
-          go mod tidy
+          GOWORK=off go mod edit \
+            -replace="github.com/xtls/xray-core=github.com/theyusa/v4war-xray-core@${{ steps.check.outputs.xray_ver }}" \
+            -replace="github.com/sagernet/sing-box=github.com/theyusa/v4war-sing-box@${{ steps.check.outputs.singbox_ver }}"
+          GOWORK=off go mod tidy
 
       - name: Check mobile compatibility with Android features
         if: steps.check.outputs.needs_update == 'true'
@@ -166,15 +171,17 @@ jobs:
           git add core/go.mod core/go.sum
           git commit -m "chore(core): sync v4war-xray-core (${{ steps.check.outputs.xray_sha }}) and v4war-sing-box (${{ steps.check.outputs.singbox_sha }})"
           git push origin HEAD:main
-          NEW_SHA=$(git rev-parse HEAD)
-          TAG="aar-${NEW_SHA}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/V4WarCore.aar dist/sing-box.json --clobber
-          else
-            gh release create "$TAG" dist/V4WarCore.aar dist/sing-box.json \
-              --title "$TAG" \
-              --notes "V4WarCore AAR and sing-box schema built from ${NEW_SHA}." \
-              --target "$NEW_SHA"
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            NEW_SHA=$(git rev-parse HEAD)
+            TAG="aar-${NEW_SHA}"
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" dist/V4WarCore.aar dist/sing-box.json --clobber
+            else
+              gh release create "$TAG" dist/V4WarCore.aar dist/sing-box.json \
+                --title "$TAG" \
+                --notes "V4WarCore AAR and sing-box schema built from ${NEW_SHA}." \
+                --target "$NEW_SHA"
+            fi
           fi
 
       - name: Report failure via deduplicated issue

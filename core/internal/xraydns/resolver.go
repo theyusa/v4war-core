@@ -60,13 +60,14 @@ func (r *resolver) LookupIP(domain string, option dnsfeature.IPOption) ([]net.IP
 	if router == nil {
 		return nil, 0, E.New("v4war-dns: sing-box DNS router is not registered")
 	}
-	if r.transport == nil {
+	transport := r.directTransport(ctx)
+	if transport == nil {
 		if blocked, reason := adblock.Default().CheckAndRecord(domain); blocked {
 			return nil, 0, E.New("v4war-dns: blocked by adblock: ", reason)
 		}
 	}
 	addresses, err := router.Lookup(ctx, domain, adapter.DNSQueryOptions{
-		Transport: r.directTransport(ctx),
+		Transport: transport,
 		Strategy:  strategyFor(option),
 		Timeout:   lookupTimeout,
 	})

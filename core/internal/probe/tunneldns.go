@@ -27,7 +27,10 @@ var tunnelResolvers = []M.Socksaddr{
 	M.ParseSocksaddr("8.8.8.8:53"),
 }
 
-const tunnelLookupAttempt = 2 * time.Second
+const (
+	tunnelLookupAttempt = 2 * time.Second
+	tunnelRetryBackoff  = 250 * time.Millisecond
+)
 
 // Resolves names through the endpoint itself, once per client: a warm request that redials reuses the answer.
 func tunnelResolvingDial(dialCtx context.Context, outbound adapter.Outbound) func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -87,6 +90,13 @@ func lookupThroughTunnel(ctx context.Context, dialer N.Dialer, host string) ([]n
 		var rcode dns.RcodeError
 		if errors.As(err, &rcode) {
 			break
+		}
+		timer := time.NewTimer(tunnelRetryBackoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, E.Cause(ctx.Err(), "resolve ", host, " through the tunnel")
+		case <-timer.C:
 		}
 	}
 	if lastErr == nil {

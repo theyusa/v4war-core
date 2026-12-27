@@ -465,7 +465,13 @@ func (env *Env) Test(ctx context.Context, query *Query) *Result {
 	case nil:
 		result.IsFinal = true
 		result.Action = C.RuleActionTypeRoute
-		outboundTag = env.box.Outbound().Default().Tag()
+		outbound := env.box.Outbound().Default()
+		if outbound == nil {
+			result.Action = "error"
+			result.Error = "default outbound unavailable"
+			return result
+		}
+		outboundTag = outbound.Tag()
 	case *R.RuleActionRoute:
 		result.Action = C.RuleActionTypeRoute
 		outboundTag = action.Outbound
@@ -480,8 +486,11 @@ func (env *Env) Test(ctx context.Context, query *Query) *Result {
 	}
 	result.Outbound = outboundTag
 	outbound, loaded := env.box.Outbound().Outbound(outboundTag)
-	if !loaded {
-		steps[len(steps)-1].Error = "outbound not found: " + outboundTag
+	if !loaded || outbound == nil {
+		result.Error = "outbound not found: " + outboundTag
+		if len(steps) > 0 {
+			steps[len(steps)-1].Error = result.Error
+		}
 		result.Action = "error"
 		return result
 	}

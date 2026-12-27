@@ -9,6 +9,7 @@ import (
 	"log"
 	"maps"
 	"net"
+	"runtime/debug"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -255,6 +256,7 @@ func (g *Gate) Recycle() {
 
 	log.Println("Xray gate: retired the instance, the next connection starts a fresh one")
 	_ = instance.Close()
+	debug.FreeOSMemory()
 }
 
 func (g *Gate) serve(bridge net.Listener, index int) {
@@ -426,6 +428,7 @@ func (g *Gate) sweep() {
 			if instance != nil {
 				log.Println("Xray gate: the instance went idle, shutting it down")
 				_ = instance.Close()
+				debug.FreeOSMemory()
 			}
 		}
 	}

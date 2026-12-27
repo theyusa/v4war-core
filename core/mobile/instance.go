@@ -6,6 +6,7 @@ import (
 	"io"
 	stdlog "log"
 	"net/netip"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -342,6 +343,7 @@ func (i *Instance) Close() error {
 	i.urlTestHistory.Close()
 	i.xray.Close()
 	releaseProtector(i.protectorOwner)
+	debug.FreeOSMemory()
 	return err
 }
 

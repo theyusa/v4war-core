@@ -198,3 +198,5 @@ replace github.com/metacubex/utls => github.com/Leadaxe/utls-lx v1.8.8-0.2026111
 replace github.com/sagernet/sing-wireguard => github.com/Leadaxe/sing-wireguard-lx v0.0.0-20261228004225-875d87895630
 
 replace github.com/sagernet/sing-tailscale => github.com/Leadaxe/sing-tailscale-lx v0.0.0-20261224154245-49660a48fd3e
+
+replace github.com/sagernet/sing-openconnect => github.com/throneproj/sing-openconnect v0.1.1-0.20261228120428-967ad175e339

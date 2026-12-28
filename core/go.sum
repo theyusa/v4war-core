@@ -313,8 +313,6 @@ github.com/sagernet/sing-mux v0.3.10-0.20261223024355-29cb9368ad34 h1:T60n+ZeCLa
 github.com/sagernet/sing-mux v0.3.10-0.20261223024355-29cb9368ad34/go.mod h1:jricpwCOndDsTEM1TM3piJvhL/2Mm7OhLkm+JadJJ1Q=
 github.com/sagernet/sing-netbird v0.0.0-20261224114524-a860c75bc845 h1:LLlxdrgj8xMrm+9A7mCzMBnE/adnFjoSyRRi736viJM=
 github.com/sagernet/sing-netbird v0.0.0-20261224114524-a860c75bc845/go.mod h1:X6yzKVbxlLpvHVhJf669v3lanzWer1NhVytZGOjUuxM=
-github.com/sagernet/sing-openconnect v0.1.1-0.20261220134724-1a09e4663452 h1:8XZGm4cvjTD+2yVKgNUD1M0pIDO6XnVTSbcLktwI6Hk=
-github.com/sagernet/sing-openconnect v0.1.1-0.20261220134724-1a09e4663452/go.mod h1:ReTIMbOo8OZs50vtemGpY/nh0K/77YAoHJVqHWC9Fbc=
 github.com/sagernet/sing-openvpn v0.1.1-0.20261217042010-ab47cee6201b h1:S6yhat9RqbOV7oWQyq22BpRbmlLMc4WyeMu1fKwK+Eo=
 github.com/sagernet/sing-openvpn v0.1.1-0.20261217042010-ab47cee6201b/go.mod h1:fFI1S197VpSyYCjdjzrOv2JT3j3tLfUGEabYrHKzd1U=
 github.com/sagernet/sing-quic v0.7.2-0.20261223024356-8f876198ea59 h1:vggh018+rLq/zzdso3eOBZkpKhURTR1ANPPWfS8DLK4=
@@ -353,6 +351,8 @@ github.com/theyusa/v4war-sing-box v1.14.9-0.20261228112508-f329d4fd5477 h1:2BOy4
 github.com/theyusa/v4war-sing-box v1.14.9-0.20261228112508-f329d4fd5477/go.mod h1:DwynC9pcy5843ZxzeUQJBhRwS7ihS26Q8h9qoqzX8X0=
 github.com/theyusa/v4war-xray-core v0.0.0-20261227201554-aa76d8a141fb h1:Nfb8lUT0Des87Vjlo1oJi9XaGTQOZTEgFzQPY4QHEZ4=
 github.com/theyusa/v4war-xray-core v0.0.0-20261227201554-aa76d8a141fb/go.mod h1:qOpfp0I7DlfhmEHyiv0OV+6jbalzb41EFGegv0UfzBE=
+github.com/throneproj/sing-openconnect v0.1.1-0.20261228120428-967ad175e339 h1:cDBSg9KH0Ba96a2qEKiLkvSP4zM+4yf7s9GP9GA2H5s=
+github.com/throneproj/sing-openconnect v0.1.1-0.20261228120428-967ad175e339/go.mod h1:ReTIMbOo8OZs50vtemGpY/nh0K/77YAoHJVqHWC9Fbc=
 github.com/tinylib/msgp v1.6.3 h1:bCSxiTz386UTgyT1i0MSCvdbWjVW+8sG3PjkGsZQt4s=
 github.com/tinylib/msgp v1.6.3/go.mod h1:RSp0LW9oSxFut3KzESt5Voq4GVWyS+PSulT77roAqEA=
 github.com/tjfoc/gmsm v1.4.1 h1:aMe1GlZb+0bLjn+cKTPEvvn9oUEBlJitaZiiBwsbgho=

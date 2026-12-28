@@ -130,11 +130,30 @@ func (i *Instance) AutoSelectorAction(tag string, action string, member string) 
 	return nil
 }
 
-var screenOffState atomic.Bool
+var (
+	screenOffState   atomic.Bool
+	screenOffSinceMs atomic.Int64
+)
 
-// SetScreenOff stores the screen-off hint for callers.
+const screenWakeRefreshMinOffMs = 60_000
+
+// SetScreenOff stores the screen-off hint and wakes active URLTest groups on unlock after a long sleep.
 func SetScreenOff(off bool) {
-	screenOffState.Store(off)
+	prev := screenOffState.Swap(off)
+	if off {
+		if !prev {
+			screenOffSinceMs.Store(time.Now().UnixMilli())
+		}
+		return
+	}
+	since := screenOffSinceMs.Swap(0)
+	if prev && since > 0 && time.Now().UnixMilli()-since >= screenWakeRefreshMinOffMs {
+		if inst := activeRunningInstance(); inst != nil {
+			for _, selector := range inst.autoSelectors() {
+				selector.CheckOutbounds()
+			}
+		}
+	}
 }
 
 func (i *Instance) autoSelectors() []*group.URLTest {
@@ -182,17 +201,24 @@ func (i *Instance) newURLTestAutoSelectorStatus(selector *group.URLTest) *AutoSe
 	if running {
 		phase = "probing"
 	}
+	suspended := screenOffState.Load()
+	var suspendedSinceMs int64
+	if suspended {
+		suspendedSinceMs = screenOffSinceMs.Load()
+	}
 	out := &AutoSelectorStatus{
-		Tag:            selector.Tag(),
-		Phase:          phase,
-		Selected:       selectedTag,
-		SelectedUDP:    selectedUDPTag,
-		Strategy:       selector.Type(),
-		MembersTotal:   int32(len(all)),
-		ProbesInFlight: probesInFlight,
-		LastRoundMs:    unixMilliOrZero(lastEnd),
-		NextRoundMs:    nextRoundMs,
-		members:        make([]*AutoSelectorMember, 0, len(all)),
+		Tag:              selector.Tag(),
+		Phase:            phase,
+		Selected:         selectedTag,
+		SelectedUDP:      selectedUDPTag,
+		Strategy:         selector.Type(),
+		Suspended:        suspended,
+		SuspendedSinceMs: suspendedSinceMs,
+		MembersTotal:     int32(len(all)),
+		ProbesInFlight:   probesInFlight,
+		LastRoundMs:      unixMilliOrZero(lastEnd),
+		NextRoundMs:      nextRoundMs,
+		members:          make([]*AutoSelectorMember, 0, len(all)),
 	}
 	var probed, alive int32
 	for rank, memberTag := range all {

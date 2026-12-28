@@ -5,10 +5,14 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
+	"V4WarLiteCore/internal/vpnauth"
+
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing/common"
 )
 
 var URLReporter resultBuffer[URLTestResult]
@@ -44,6 +48,14 @@ func BatchURLTest(ctx context.Context, i Box, outboundTags []string, url string,
 
 // BatchURLTestTo hands every finished result to publish; aborted tags are returned but never published. traceColo asks
 // Cloudflare's trace for the colo when the test URL's own answer has no CF-RAY; that request never fails the test.
+// FailedVPNs reports the VPN tunnel auth status for tags whose URL test failed.
+func FailedVPNs(i Box, tags []string, results []*URLTestResult) []*vpnauth.Status {
+	failed := common.Filter(tags, func(tag string) bool {
+		return slices.ContainsFunc(results, func(r *URLTestResult) bool { return r.Tag == tag && r.Error != nil })
+	})
+	return vpnauth.Collect(i.Context(), i.Context(), failed, 0)
+}
+
 func BatchURLTestTo(ctx context.Context, i Box, outboundTags []string, url string, maxConcurrency int, twice bool, timeout time.Duration, traceColo bool, publish func(*URLTestResult)) []*URLTestResult {
 	if timeout <= 0 {
 		timeout = URLTestTimeout

@@ -10,6 +10,7 @@ import (
 
 	box "github.com/sagernet/sing-box"
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/option"
 	E "github.com/sagernet/sing/common/exceptions"
 	"github.com/sagernet/sing/service"
 )
@@ -129,9 +130,10 @@ func prepareTestEnv(current *Instance, testCurrent bool, platform PlatformInterf
 		XrayDNSStrategy:    request.XrayOutboundDNSStrategy,
 		Tags:               request.tags,
 		UseDefaultOutbound: request.UseDefaultOutbound,
+		BoxRunning:         current != nil && current.running(),
 	}
 	// No egress, as for the running instance: the protect controller covers the probe's Xray sockets.
-	env, err := testenv.Prepare(envRequest, nil, func(publish func(context.Context)) (*boxHandle, func(), error) {
+	env, err := testenv.Prepare(envRequest, nil, func(publish func(context.Context), isolate func(*option.Options)) (*boxHandle, func(), error) {
 		var platformInterface adapter.PlatformInterface
 		if platform != nil {
 			platformInterface = newPlatformInterfaceWrapper(platform)
@@ -141,6 +143,7 @@ func prepareTestEnv(current *Instance, testCurrent bool, platform PlatformInterf
 		if err != nil {
 			return nil, nil, err
 		}
+		isolate(&options)
 		probe.LimitWireGuardWorkers(&options)
 		probe.CollectXrayProbeRoutes(&options, request.XrayConfig, request.xrayFullConfigs).Register(ctx)
 		ctx, cancel := context.WithCancel(ctx)
@@ -288,8 +291,8 @@ func StartURLTest(current *Instance, platform PlatformInterface, request *TestRe
 	if request.TestCurrent {
 		testCtx = probe.LiveInstance(testCtx)
 	}
-	// A muxed config needs a warm connection; the live instance already is one.
-	twice := !request.TestCurrent
+	// The live instance too: without mux, a lone request also pays for the proxy's handshakes.
+	const twice = true
 	timeout := time.Duration(request.TimeoutMs) * time.Millisecond
 	// A probe box's monitor follows the same default network as the running box's, and is the only one when none runs.
 	outage, stopWatch := probe.WatchOutage(env.Box.Network().InterfaceMonitor())

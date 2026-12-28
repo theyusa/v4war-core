@@ -148,11 +148,14 @@ func SetScreenOff(off bool) {
 	}
 	since := screenOffSinceMs.Swap(0)
 	if prev && since > 0 && time.Now().UnixMilli()-since >= screenWakeRefreshMinOffMs {
-		if inst := activeRunningInstance(); inst != nil {
-			for _, selector := range inst.autoSelectors() {
-				selector.CheckOutbounds()
+		// Dispatch off the caller thread (Android ACTION_SCREEN_ON runs on the main thread).
+		go func() {
+			if inst := activeRunningInstance(); inst != nil {
+				for _, selector := range inst.autoSelectors() {
+					selector.CheckOutbounds()
+				}
 			}
-		}
+		}()
 	}
 }
 

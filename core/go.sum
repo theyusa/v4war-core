@@ -14,8 +14,8 @@ github.com/Leadaxe/sing-tailscale-lx v0.0.0-20261224154245-49660a48fd3e h1:WJ6Py
 github.com/Leadaxe/sing-tailscale-lx v0.0.0-20261224154245-49660a48fd3e/go.mod h1:gjD20wV6My8m7pHXikocfmqbrfUqZNiURH9vkotB3DI=
 github.com/Leadaxe/sing-tun-lx v0.0.0-20261226073539-0e4e31517b75 h1:vbaIFwtOji6xwh0iWhhuS+zs39XIwCB0Y9X0DqA0FS8=
 github.com/Leadaxe/sing-tun-lx v0.0.0-20261226073539-0e4e31517b75/go.mod h1:QjTvjGYEgjGWNvv+x0xidK2FiWNXuVaVTM7tofj36p8=
-github.com/Leadaxe/sing-wireguard-lx v0.0.0-20261225192701-f30fcf94dd55 h1:5ym8wOZmd5qhKZgbuqLr9/EzlaS11ulqZ/kKxw/GGkE=
-github.com/Leadaxe/sing-wireguard-lx v0.0.0-20261225192701-f30fcf94dd55/go.mod h1:g/z+MvPyBRuM0mWYz5groVg/Ppup9RKtqVQel3eeDwE=
+github.com/Leadaxe/sing-wireguard-lx v0.0.0-20261228004225-875d87895630 h1:q6jr5bJLtpmUuHmPZ43jaFxr5dO3Jm+cy5qAPMxFNnY=
+github.com/Leadaxe/sing-wireguard-lx v0.0.0-20261228004225-875d87895630/go.mod h1:g/z+MvPyBRuM0mWYz5groVg/Ppup9RKtqVQel3eeDwE=
 github.com/Leadaxe/utls-lx v1.8.8-0.20261114124401-5b1d579d1486 h1:B8JtcXCFmCnZexDptvqb8Dk8Eei1+CIbeNA4iZrkXRU=
 github.com/Leadaxe/utls-lx v1.8.8-0.20261114124401-5b1d579d1486/go.mod h1:kncGGVhFaoGn5M3pFe3SXhZCzsbCJayNOH4UEqTKTko=
 github.com/Mahdi-zarei/speedtest-go v1.7.12 h1:KktFSpobkhIgrOd25e8IpVzVq2enpCDzQQPVtGxWZV4=
@@ -349,8 +349,8 @@ github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWD
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/tailscale/go-winio v0.0.0-20231025203758-c4f33415bf55 h1:Gzfnfk2TWrk8Jj4P4c1a3CtQyMaTVCznlkLZI++hok4=
 github.com/tailscale/go-winio v0.0.0-20231025203758-c4f33415bf55/go.mod h1:4k4QO+dQ3R5FofL+SanAUZe+/QfeK0+OIuwDIRu2vSg=
-github.com/theyusa/v4war-sing-box v1.14.9-0.20261227200755-4f52090e3a94 h1:RyNYxyvGxlCgOY/fuedq6cAEpJMhp94EuVXrr//2n00=
-github.com/theyusa/v4war-sing-box v1.14.9-0.20261227200755-4f52090e3a94/go.mod h1:DwynC9pcy5843ZxzeUQJBhRwS7ihS26Q8h9qoqzX8X0=
+github.com/theyusa/v4war-sing-box v1.14.9-0.20261228112508-f329d4fd5477 h1:2BOy4K8NmNI+NLy+DdnyMphC53tKhNZfh+sUdWpMhhU=
+github.com/theyusa/v4war-sing-box v1.14.9-0.20261228112508-f329d4fd5477/go.mod h1:DwynC9pcy5843ZxzeUQJBhRwS7ihS26Q8h9qoqzX8X0=
 github.com/theyusa/v4war-xray-core v0.0.0-20261227201554-aa76d8a141fb h1:Nfb8lUT0Des87Vjlo1oJi9XaGTQOZTEgFzQPY4QHEZ4=
 github.com/theyusa/v4war-xray-core v0.0.0-20261227201554-aa76d8a141fb/go.mod h1:qOpfp0I7DlfhmEHyiv0OV+6jbalzb41EFGegv0UfzBE=
 github.com/tinylib/msgp v1.6.3 h1:bCSxiTz386UTgyT1i0MSCvdbWjVW+8sG3PjkGsZQt4s=

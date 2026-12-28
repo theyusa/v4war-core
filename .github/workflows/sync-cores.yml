@@ -45,7 +45,32 @@ jobs:
           echo "xray_ver=$XRAY_VER" >> "$GITHUB_OUTPUT"
           echo "singbox_ver=$SINGBOX_VER" >> "$GITHUB_OUTPUT"
 
-          if grep -q "github.com/theyusa/v4war-xray-core ${XRAY_VER}" core/go.mod && \
+          SUB_REPLACES=""
+          SUB_MISSING=0
+          SUB_MAP=$(cat <<'EOF'
+sing-wireguard github.com/sagernet/sing-wireguard github.com/Leadaxe/sing-wireguard-lx
+sing-tun github.com/sagernet/sing-tun github.com/Leadaxe/sing-tun-lx
+sing-tailscale github.com/sagernet/sing-tailscale github.com/Leadaxe/sing-tailscale-lx
+utls github.com/metacubex/utls github.com/Leadaxe/utls-lx
+EOF
+)
+          SUB_JSON=$(gh api "repos/theyusa/v4war-sing-box/contents/submodules?ref=${SINGBOX_SHA}")
+          while read -r SUB_NAME UPSTREAM_MOD LEADAXE_REPO; do
+            SUB_SHA=$(echo "$SUB_JSON" | jq -r --arg name "$SUB_NAME" '.[] | select(.name == $name) | .sha // empty')
+            if [ -z "$SUB_SHA" ]; then
+              continue
+            fi
+            SUB_VER=$(GOWORK=off go list -m -f '{{.Version}}' "${LEADAXE_REPO}@${SUB_SHA}")
+            echo "Submodule $SUB_NAME -> ${LEADAXE_REPO}@${SUB_VER}"
+            SUB_REPLACES="${SUB_REPLACES} -replace=${UPSTREAM_MOD}=${LEADAXE_REPO}@${SUB_VER}"
+            if ! grep -q "replace ${UPSTREAM_MOD} => ${LEADAXE_REPO} ${SUB_VER}" core/go.mod; then
+              SUB_MISSING=1
+            fi
+          done <<< "$SUB_MAP"
+          echo "sub_replaces=$SUB_REPLACES" >> "$GITHUB_OUTPUT"
+
+          if [ "$SUB_MISSING" -eq 0 ] && \
+             grep -q "github.com/theyusa/v4war-xray-core ${XRAY_VER}" core/go.mod && \
              grep -q "github.com/theyusa/v4war-sing-box ${SINGBOX_VER}" core/go.mod; then
             echo "needs_update=false" >> "$GITHUB_OUTPUT"
             echo "core/go.mod already matches xray=$XRAY_VER and sing-box=$SINGBOX_VER"
@@ -59,9 +84,11 @@ jobs:
         working-directory: core
         run: |
           set -euo pipefail
+          # shellcheck disable=SC2086
           GOWORK=off go mod edit \
             -replace="github.com/xtls/xray-core=github.com/theyusa/v4war-xray-core@${{ steps.check.outputs.xray_ver }}" \
-            -replace="github.com/sagernet/sing-box=github.com/theyusa/v4war-sing-box@${{ steps.check.outputs.singbox_ver }}"
+            -replace="github.com/sagernet/sing-box=github.com/theyusa/v4war-sing-box@${{ steps.check.outputs.singbox_ver }}" \
+            ${{ steps.check.outputs.sub_replaces }}
           GOWORK=off go mod tidy
 
       - name: Check mobile compatibility with Android features

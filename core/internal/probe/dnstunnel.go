@@ -63,12 +63,25 @@ func maskRoute(mask *conf.FinalMask, udp bool) xrayProbeRoute {
 }
 
 func streamRoute(protocol string, s *conf.StreamConfig) xrayProbeRoute {
+	if strings.EqualFold(protocol, "wireguard") {
+		// Xray's WireGuard dials through the UDP masks whatever the stream network.
+		return maskRoute(s.FinalMask, true)
+	}
 	if network := cmp.Or(s.Method, s.Network); network != nil {
 		switch strings.ToLower(string(*network)) {
-		case "xhttp", "splithttp":
+		case "mkcp", "kcp", "hysteria":
+			return maskRoute(s.FinalMask, true)
+		case "masque":
+			udp := true
+			if s.TLSSettings != nil && s.TLSSettings.ALPN != nil {
+				alpn := *s.TLSSettings.ALPN
+				udp = !slices.Contains(alpn, "h2") || slices.Contains(alpn, "h3")
+			}
+			return maskRoute(s.FinalMask, udp)
+		case "xdrive", "xhttp", "splithttp":
 			r := maskRoute(s.FinalMask, usesH3(s))
 			http := cmp.Or(s.XHTTPSettings, s.SplitHTTPSettings)
-			if http == nil {
+			if http == nil || strings.EqualFold(string(*network), "xdrive") {
 				return r
 			}
 			if http.Extra != nil {

@@ -189,12 +189,12 @@ require (
 
 replace github.com/xtls/xray-core => github.com/theyusa/v4war-xray-core v0.0.0-20261227201554-aa76d8a141fb
 
-replace github.com/sagernet/sing-box => github.com/theyusa/v4war-sing-box v1.14.9-0.20261227200755-4f52090e3a94
+replace github.com/sagernet/sing-box => github.com/theyusa/v4war-sing-box v1.14.9-0.20261228112508-f329d4fd5477
 
 replace github.com/sagernet/sing-tun => github.com/Leadaxe/sing-tun-lx v0.0.0-20261226073539-0e4e31517b75
 
 replace github.com/metacubex/utls => github.com/Leadaxe/utls-lx v1.8.8-0.20261114124401-5b1d579d1486
 
-replace github.com/sagernet/sing-wireguard => github.com/Leadaxe/sing-wireguard-lx v0.0.0-20261225192701-f30fcf94dd55
+replace github.com/sagernet/sing-wireguard => github.com/Leadaxe/sing-wireguard-lx v0.0.0-20261228004225-875d87895630
 
 replace github.com/sagernet/sing-tailscale => github.com/Leadaxe/sing-tailscale-lx v0.0.0-20261224154245-49660a48fd3e

@@ -220,7 +220,22 @@ func (s *session) send(ctx context.Context, req *http.Request) (*http.Response, 
 	if err := req.Write(tlsConn); err != nil {
 		return nil, err
 	}
-	return http.ReadResponse(bufio.NewReader(tlsConn), req)
+	return readFinalResponse(bufio.NewReader(tlsConn), req)
+}
+
+// Keep the buffered reader: the final headers may already be buffered after Early Hints.
+func readFinalResponse(reader *bufio.Reader, req *http.Request) (*http.Response, error) {
+	for interim := 0; interim < 10; interim++ {
+		resp, err := http.ReadResponse(reader, req)
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode >= 200 || resp.StatusCode == http.StatusSwitchingProtocols {
+			return resp, nil
+		}
+		resp.Body.Close()
+	}
+	return nil, errors.New("too many informational responses")
 }
 
 func setBrowserHeaders(h http.Header) {

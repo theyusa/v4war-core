@@ -217,9 +217,9 @@ jobs:
           set -euo pipefail
           TITLE="[sync-cores] Failed to sync core dependencies"
           BODY="Automated core sync failed in run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }} (xray: \`${{ steps.check.outputs.xray_sha || 'unknown' }}\`, sing-box: \`${{ steps.check.outputs.singbox_sha || 'unknown' }}\`)."
-          EXISTING=$(gh issue list -R "${{ github.repository }}" --state open --search "in:title \"${TITLE}\"" --json number -q '.[0].number // empty')
+          EXISTING=$(gh issue list -R "${{ github.repository }}" --state open --search "in:title \"${TITLE}\"" --json number -q '.[0].number // empty' 2>/dev/null || true)
           if [ -n "$EXISTING" ]; then
-            gh issue comment "$EXISTING" -R "${{ github.repository }}" --body "$BODY"
+            gh issue comment "$EXISTING" -R "${{ github.repository }}" --body "$BODY" 2>/dev/null || echo "::warning::$BODY"
           else
-            gh issue create -R "${{ github.repository }}" --title "$TITLE" --body "$BODY"
+            gh issue create -R "${{ github.repository }}" --title "$TITLE" --body "$BODY" 2>/dev/null || echo "::warning::$BODY"
           fi

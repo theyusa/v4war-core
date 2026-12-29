@@ -47,15 +47,13 @@ jobs:
 
           SUB_REPLACES=""
           SUB_MISSING=0
-          SUB_MAP=$(cat <<'EOF'
-sing-wireguard github.com/sagernet/sing-wireguard github.com/Leadaxe/sing-wireguard-lx
-sing-tun github.com/sagernet/sing-tun github.com/Leadaxe/sing-tun-lx
-sing-tailscale github.com/sagernet/sing-tailscale github.com/Leadaxe/sing-tailscale-lx
-utls github.com/metacubex/utls github.com/Leadaxe/utls-lx
-EOF
-)
           SUB_JSON=$(gh api "repos/theyusa/v4war-sing-box/contents/submodules?ref=${SINGBOX_SHA}")
-          while read -r SUB_NAME UPSTREAM_MOD LEADAXE_REPO; do
+          for ENTRY in \
+            "sing-wireguard|github.com/sagernet/sing-wireguard|github.com/Leadaxe/sing-wireguard-lx" \
+            "sing-tun|github.com/sagernet/sing-tun|github.com/Leadaxe/sing-tun-lx" \
+            "sing-tailscale|github.com/sagernet/sing-tailscale|github.com/Leadaxe/sing-tailscale-lx" \
+            "utls|github.com/metacubex/utls|github.com/Leadaxe/utls-lx"; do
+            IFS='|' read -r SUB_NAME UPSTREAM_MOD LEADAXE_REPO <<< "$ENTRY"
             SUB_SHA=$(echo "$SUB_JSON" | jq -r --arg name "$SUB_NAME" '.[] | select(.name == $name) | .sha // empty')
             if [ -z "$SUB_SHA" ]; then
               continue
@@ -66,7 +64,7 @@ EOF
             if ! grep -q "replace ${UPSTREAM_MOD} => ${LEADAXE_REPO} ${SUB_VER}" core/go.mod; then
               SUB_MISSING=1
             fi
-          done <<< "$SUB_MAP"
+          done
           echo "sub_replaces=$SUB_REPLACES" >> "$GITHUB_OUTPUT"
 
           if [ "$SUB_MISSING" -eq 0 ] && \

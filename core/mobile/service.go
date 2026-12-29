@@ -87,7 +87,7 @@ func (w *platformInterfaceWrapper) OpenInterface(options *tun.Options, platformO
 	w.myTunAddress = addresses
 	w.defaultInterfaceAccess.Unlock()
 	options.InterfaceMonitor.RegisterMyInterface(options.Name)
-	return tunInterface, nil
+	return wrapTunWithPcap(tunInterface), nil
 }
 
 func (w *platformInterfaceWrapper) ProcessPlatformOptions(options option.TunPlatformOptions) error {

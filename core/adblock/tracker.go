@@ -19,33 +19,37 @@ var errBlockedByAdBlock = errors.New("blocked by adblock")
 // whose destination domain arrives directly (e.g. mixed-in / SOCKS / HTTP CONNECT)
 // or via protocol sniffing, bypassing local DNS.
 type ConnectionTracker struct {
-	engine *Engine
+	policy *RoutingPolicy
 }
 
 var _ adapter.ConnectionTracker = (*ConnectionTracker)(nil)
 
 // NewConnectionTracker creates a router ConnectionTracker backed by engine.
 func NewConnectionTracker(engine *Engine) *ConnectionTracker {
-	return &ConnectionTracker{engine: engine}
+	return NewConnectionTrackerWithPolicy(&RoutingPolicy{engine: engine})
 }
 
-func (t *ConnectionTracker) RoutedConnection(_ context.Context, conn net.Conn, metadata adapter.InboundContext, _ adapter.Rule, _ adapter.Outbound) net.Conn {
-	if t == nil || t.engine == nil || !t.engine.IsEnabled() {
-		return conn
-	}
-	if metadata.ProcessInfo != nil && t.engine.IsPackageBypassed(metadata.ProcessInfo.PackageNames) {
-		return conn
-	}
-	if metadata.Protocol == C.ProtocolDNS {
-		return conn
+func NewConnectionTrackerWithPolicy(policy *RoutingPolicy) *ConnectionTracker {
+	return &ConnectionTracker{policy: policy}
+}
+
+func (t *ConnectionTracker) decide(metadata adapter.InboundContext, recordAllowed bool) bool {
+	if t == nil || t.policy == nil || metadata.Protocol == C.ProtocolDNS {
+		return false
 	}
 	domain := domainFromMetadata(metadata)
 	if domain == "" {
-		return conn
+		return false
 	}
-	decision := t.engine.CheckDomain(domain)
-	t.engine.RecordQuery(domain, decision.Blocked, decision.Reason, 0)
-	if decision.Blocked {
+	decision := t.policy.Decide(domain, &metadata)
+	if decision.Evaluated && (decision.Blocked || recordAllowed) {
+		t.policy.RecordQuery(domain, decision.Blocked, decision.Reason, 0)
+	}
+	return decision.Blocked
+}
+
+func (t *ConnectionTracker) RoutedConnection(_ context.Context, conn net.Conn, metadata adapter.InboundContext, _ adapter.Rule, _ adapter.Outbound) net.Conn {
+	if t.decide(metadata, true) {
 		_ = conn.Close()
 		return &blockedConn{Conn: conn}
 	}
@@ -53,52 +57,31 @@ func (t *ConnectionTracker) RoutedConnection(_ context.Context, conn net.Conn, m
 }
 
 func (t *ConnectionTracker) RoutedPacketConnection(_ context.Context, conn N.PacketConn, metadata adapter.InboundContext, _ adapter.Rule, _ adapter.Outbound) N.PacketConn {
-	if t == nil || t.engine == nil || !t.engine.IsEnabled() {
-		return conn
-	}
-	if metadata.ProcessInfo != nil && t.engine.IsPackageBypassed(metadata.ProcessInfo.PackageNames) {
-		return conn
-	}
-	if metadata.Protocol == C.ProtocolDNS {
-		return conn
-	}
-	domain := domainFromMetadata(metadata)
-	if domain == "" {
-		return conn
-	}
-	decision := t.engine.CheckDomain(domain)
-	t.engine.RecordQuery(domain, decision.Blocked, decision.Reason, 0)
-	if decision.Blocked {
+	if t.decide(metadata, true) {
 		_ = conn.Close()
 		return &blockedPacketConn{PacketConn: conn}
 	}
 	return conn
 }
 
-func (t *ConnectionTracker) RoutedFlow(_ context.Context, _ adapter.InboundContext, _ adapter.Rule, _ adapter.Outbound) tun.FlowTracker {
+func (t *ConnectionTracker) RoutedFlow(_ context.Context, metadata adapter.InboundContext, _ adapter.Rule, _ adapter.Outbound) tun.FlowTracker {
+	// RejectFlow has already recorded rejected flows. Record once when an allowed
+	// flow is actually routed by the offload path.
+	if t != nil && t.policy != nil && metadata.Protocol != C.ProtocolDNS {
+		domain := domainFromMetadata(metadata)
+		decision := t.policy.Decide(domain, &metadata)
+		if decision.Evaluated && !decision.Blocked {
+			t.policy.RecordQuery(domain, false, decision.Reason, 0)
+		}
+	}
 	return nil
 }
 
 func (t *ConnectionTracker) RejectFlow(metadata adapter.InboundContext) bool {
-	if t == nil || t.engine == nil || !t.engine.IsEnabled() {
-		return false
-	}
 	if metadata.Network != N.NetworkTCP && metadata.Network != N.NetworkUDP {
 		return false
 	}
-	if metadata.ProcessInfo != nil && t.engine.IsPackageBypassed(metadata.ProcessInfo.PackageNames) {
-		return false
-	}
-	if metadata.Protocol == C.ProtocolDNS {
-		return false
-	}
-	domain := domainFromMetadata(metadata)
-	if domain == "" {
-		return false
-	}
-	decision := t.engine.CheckDomain(domain)
-	t.engine.RecordQuery(domain, decision.Blocked, decision.Reason, 0)
-	return decision.Blocked
+	return t.decide(metadata, false)
 }
 
 func domainFromMetadata(metadata adapter.InboundContext) string {

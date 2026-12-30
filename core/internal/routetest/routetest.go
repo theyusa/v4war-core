@@ -74,6 +74,7 @@ type Step struct {
 }
 
 type Result struct {
+	Adblock       any      `json:"adblock,omitempty"`
 	Error         string   `json:"error,omitempty"`
 	Steps         []*Step  `json:"steps,omitempty"`
 	IsFinal       bool     `json:"is_final,omitempty"`

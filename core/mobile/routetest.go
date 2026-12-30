@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"V4WarLiteCore/adblock"
 	"V4WarLiteCore/internal/routetest"
 
 	box "github.com/sagernet/sing-box"
@@ -15,12 +16,13 @@ import (
 // The desktop's TestRouteRequest; zero values take its defaults (port 443, network "tcp", protocol "auto").
 // PackageName is the app the connection comes from, which package_name rules match.
 type RouteTestRequest struct {
-	Domain      string
-	IP          string
-	Port        int32
-	Network     string
-	Protocol    string
-	PackageName string
+	Domain             string
+	IP                 string
+	Port               int32
+	Network            string
+	Protocol           string
+	PackageName        string
+	AdblockPackageName string
 	// Only for the package-level TestRoute: the full config to start stripped.
 	Config string
 }
@@ -42,6 +44,13 @@ func (i *Instance) TestRoute(request *RouteTestRequest) (string, error) {
 			return nil, errInstanceNotRunning
 		}
 		return routetest.Running(i.handle, i.routeRules), nil
+	}, func(result *routetest.Result) {
+		policy := i.adblockRoutingPolicy
+		if policy == nil {
+			policy, _ = adblock.NewRoutingPolicy(adblock.Default(), "")
+		}
+		metadata := previewMetadata(result.Domain, request.AdblockPackageName, result.Inbound)
+		result.Adblock = policy.Decide(result.Domain, metadata)
 	})
 }
 
@@ -57,10 +66,10 @@ func TestRoute(platform PlatformInterface, request *RouteTestRequest) (string, e
 		return routetest.StartStripped(ctx, keepCacheFile, func(strip func(*option.Options)) (routetest.Box, func(), error) {
 			return newRouteTestBox(platform, request.Config, strip)
 		})
-	})
+	}, nil)
 }
 
-func runRouteTest(request *RouteTestRequest, start func(ctx context.Context) (*routetest.Env, error)) (result string, err error) {
+func runRouteTest(request *RouteTestRequest, start func(ctx context.Context) (*routetest.Env, error), preview func(*routetest.Result)) (result string, err error) {
 	// The desktop's dispatcher recovers a panicking handler; a panic inside a gomobile call takes the process down.
 	defer func() {
 		if r := recover(); r != nil {
@@ -89,7 +98,11 @@ func runRouteTest(request *RouteTestRequest, start func(ctx context.Context) (*r
 		return routeTestJSON(&routetest.Result{Error: err.Error()})
 	}
 	defer env.Close()
-	return routeTestJSON(env.Test(ctx, query))
+	resultData := env.Test(ctx, query)
+	if preview != nil && resultData.Error == "" {
+		preview(resultData)
+	}
+	return routeTestJSON(resultData)
 }
 
 func routeTestJSON(result *routetest.Result) (string, error) {

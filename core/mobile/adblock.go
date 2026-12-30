@@ -1,6 +1,10 @@
 package mobile
 
-import "V4WarLiteCore/adblock"
+import (
+	"V4WarLiteCore/adblock"
+	"encoding/json"
+	"github.com/sagernet/sing-box/adapter"
+)
 
 // AdBlockLogCallback streams DNS query evaluations from Go to Kotlin/Android.
 type AdBlockLogCallback interface {
@@ -8,7 +12,12 @@ type AdBlockLogCallback interface {
 }
 
 // AdblockPolicyVersion reports support for the current compiled rule representation.
-func AdblockPolicyVersion() int { return 4 }
+func AdblockPolicyVersion() int {
+	if adblockRoutingSupported {
+		return 5
+	}
+	return 4
+}
 
 // AdblockSetEnabled enables or disables in-process DNS adblocking without restarting VPN.
 func AdblockSetEnabled(enabled bool) {
@@ -46,4 +55,50 @@ func AdblockSetBypassPackages(packages StringIterator) {
 		return
 	}
 	adblock.Default().SetBypassPackages(iteratorToArray[string](packages))
+}
+
+// AdblockRoutePreview uses a separate engine and therefore cannot change or log
+// live traffic. The Android caller pins the compiled generation while it loads.
+func AdblockRoutePreview(input string) (string, error) {
+	var request struct {
+		Policy          string   `json:"policy"`
+		Enabled         bool     `json:"enabled"`
+		Domain          string   `json:"domain"`
+		PackageName     string   `json:"package_name"`
+		Inbound         string   `json:"inbound"`
+		BypassPackages  []string `json:"bypass_packages"`
+		AdFile          string   `json:"ad_file"`
+		SecurityFile    string   `json:"security_file"`
+		WhitelistFile   string   `json:"whitelist_file"`
+		CustomAllowFile string   `json:"custom_allow_file"`
+		CustomBlockFile string   `json:"custom_block_file"`
+	}
+	if err := json.Unmarshal([]byte(input), &request); err != nil {
+		return "", err
+	}
+	engine := adblock.NewEngine()
+	engine.SetEnabled(request.Enabled)
+	engine.SetBypassPackages(request.BypassPackages)
+	policy, err := adblock.NewRoutingPolicy(engine, request.Policy)
+	if err != nil {
+		return "", err
+	}
+	metadata := previewMetadata(request.Domain, request.PackageName, request.Inbound)
+	decision := policy.Decide(request.Domain, metadata)
+	if decision.Evaluated {
+		if err := engine.LoadLists(request.AdFile, request.SecurityFile, request.WhitelistFile, request.CustomAllowFile, request.CustomBlockFile); err != nil {
+			return "", err
+		}
+		decision = policy.Decide(request.Domain, metadata)
+	}
+	data, err := json.Marshal(decision)
+	return string(data), err
+}
+
+func previewMetadata(domain, packageName, inbound string) *adapter.InboundContext {
+	metadata := &adapter.InboundContext{Domain: domain, Inbound: inbound}
+	if packageName != "" {
+		metadata.ProcessInfo = &adapter.ConnectionOwner{PackageNames: []string{packageName}}
+	}
+	return metadata
 }

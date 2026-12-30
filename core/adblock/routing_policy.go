@@ -1,0 +1,218 @@
+package adblock
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/sagernet/sing-box/adapter"
+	sbdns "github.com/sagernet/sing-box/dns"
+	"github.com/sagernet/sing-box/route/rule"
+)
+
+// RoutingPolicy belongs to a single live box. It shares the current list engine,
+// but never changes policy for a different box or a probe.
+type RoutingPolicy struct {
+	engine       *Engine
+	selectedOnly bool
+	rules        []routingRule
+}
+
+type RoutingDecision struct {
+	Evaluated bool   `json:"evaluated"`
+	Blocked   bool   `json:"blocked"`
+	Reason    string `json:"reason,omitempty"`
+	RuleID    string `json:"rule_id,omitempty"`
+	RuleName  string `json:"rule_name,omitempty"`
+	Mode      string `json:"mode"`
+}
+
+type routingConfig struct {
+	SelectedOnly bool                `json:"selected_only"`
+	Rules        []routingRuleConfig `json:"rules"`
+}
+
+type routingRuleConfig struct {
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Mode          string   `json:"mode"`
+	Domain        []string `json:"domain"`
+	DomainSuffix  []string `json:"domain_suffix"`
+	DomainKeyword []string `json:"domain_keyword"`
+	DomainRegex   []string `json:"domain_regex"`
+	Packages      []string `json:"package_name"`
+	PackageRegex  []string `json:"package_name_regex"`
+	Inbound       []string `json:"inbound"`
+	MatchAny      bool     `json:"match_any"`
+}
+
+type routingRule struct {
+	config  routingRuleConfig
+	domain  []rule.RuleItem
+	apps    []rule.RuleItem
+	inbound rule.RuleItem
+}
+
+// NewRoutingPolicy uses the exact sing-box domain and app rule items for shared
+// DNS/flow conditions. Unsupported fields cannot be silently approximated.
+func NewRoutingPolicy(engine *Engine, input string) (*RoutingPolicy, error) {
+	p := &RoutingPolicy{engine: engine}
+	if input == "" {
+		return p, nil
+	}
+	var config routingConfig
+	decoder := json.NewDecoder(strings.NewReader(input))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&config); err != nil {
+		return nil, fmt.Errorf("adblock routing policy: %w", err)
+	}
+	p.selectedOnly = config.SelectedOnly
+	for _, cfg := range config.Rules {
+		if cfg.Mode != "apply" && cfg.Mode != "bypass" && cfg.Mode != "inherit" {
+			return nil, fmt.Errorf("unknown adblock routing mode %q", cfg.Mode)
+		}
+		compiled := routingRule{config: cfg}
+		if len(cfg.Domain)+len(cfg.DomainSuffix) > 0 {
+			item, err := rule.NewDomainItem(cfg.Domain, cfg.DomainSuffix)
+			if err != nil {
+				return nil, err
+			}
+			compiled.domain = append(compiled.domain, item)
+		}
+		if len(cfg.DomainKeyword) > 0 {
+			compiled.domain = append(compiled.domain, rule.NewDomainKeywordItem(cfg.DomainKeyword))
+		}
+		if len(cfg.DomainRegex) > 0 {
+			item, err := rule.NewDomainRegexItem(cfg.DomainRegex)
+			if err != nil {
+				return nil, err
+			}
+			compiled.domain = append(compiled.domain, item)
+		}
+		if len(cfg.Packages) > 0 {
+			compiled.apps = append(compiled.apps, rule.NewPackageNameItem(cfg.Packages))
+		}
+		if len(cfg.PackageRegex) > 0 {
+			item, err := rule.NewPackageNameRegexItem(cfg.PackageRegex)
+			if err != nil {
+				return nil, err
+			}
+			compiled.apps = append(compiled.apps, item)
+		}
+		if len(cfg.Inbound) > 0 {
+			compiled.inbound = rule.NewInboundRule(cfg.Inbound)
+		}
+		p.rules = append(p.rules, compiled)
+	}
+	return p, nil
+}
+
+func matchesAny(items []rule.RuleItem, metadata *adapter.InboundContext) bool {
+	for _, item := range items {
+		if item.Match(metadata) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *routingRule) matches(metadata *adapter.InboundContext) bool {
+	hasDomain, hasApps, hasInbound := len(r.domain) > 0, len(r.apps) > 0, r.inbound != nil
+	domainMatch := hasDomain && matchesAny(r.domain, metadata)
+	appMatch := hasApps && matchesAny(r.apps, metadata)
+	// An inherited terminal guard with missing DNS metadata could still be the
+	// route which is selected later. Conservatively retain the default policy.
+	if r.config.Mode == "inherit" && hasApps && (metadata.ProcessInfo == nil || len(metadata.ProcessInfo.PackageNames) == 0) {
+		appMatch = true
+	}
+	// A package-dependent exemption requires a known identity and all packages
+	// of a shared UID to be covered. Partial identity must not disable protection.
+	if hasApps && r.config.Mode == "bypass" {
+		if metadata.ProcessInfo == nil || len(metadata.ProcessInfo.PackageNames) == 0 {
+			return false
+		}
+		for _, pkg := range metadata.ProcessInfo.PackageNames {
+			if pkg == "" {
+				return false
+			}
+			copyMetadata := *metadata
+			owner := *metadata.ProcessInfo
+			owner.PackageNames = []string{pkg}
+			copyMetadata.ProcessInfo = &owner
+			if !matchesAny(r.apps, &copyMetadata) {
+				return false
+			}
+		}
+		appMatch = true
+	}
+	inboundMatch := hasInbound && r.inbound.Match(metadata)
+	if r.config.Mode == "inherit" && hasInbound && metadata.Inbound == "" {
+		inboundMatch = true
+	}
+	if hasInbound && metadata.Inbound == "" && r.config.Mode == "bypass" {
+		return false
+	}
+	if r.config.MatchAny && (hasDomain || hasApps || hasInbound) {
+		return domainMatch || appMatch || inboundMatch
+	}
+	return (!hasDomain || domainMatch) && (!hasApps || appMatch) && (!hasInbound || inboundMatch)
+}
+
+func (p *RoutingPolicy) Decide(domain string, metadata *adapter.InboundContext) RoutingDecision {
+	result := RoutingDecision{Mode: "disabled"}
+	if p == nil || p.engine == nil || !p.engine.IsEnabled() {
+		return result
+	}
+	if domain == "" {
+		result.Mode = "unknown_domain"
+		return result
+	}
+	if metadata == nil {
+		metadata = &adapter.InboundContext{}
+	}
+	if metadata.ProcessInfo != nil && p.engine.IsPackageBypassed(metadata.ProcessInfo.PackageNames) {
+		result.Mode = "app_exempt"
+		return result
+	}
+	copyMetadata := *metadata
+	copyMetadata.Domain = strings.TrimSuffix(strings.ToLower(domain), ".")
+	enabled := !p.selectedOnly
+	result.Mode = "default"
+	for _, r := range p.rules {
+		if !r.matches(&copyMetadata) {
+			continue
+		}
+		result.RuleID, result.RuleName, result.Mode = r.config.ID, r.config.Name, r.config.Mode
+		switch r.config.Mode {
+		case "apply":
+			enabled = true
+		case "bypass":
+			enabled = false
+		}
+		break
+	}
+	if !enabled {
+		return result
+	}
+	decision := p.engine.CheckDomain(copyMetadata.Domain)
+	result.Evaluated, result.Blocked, result.Reason = true, decision.Blocked, decision.Reason
+	return result
+}
+
+// Implements the optional contextual DNS hook on the routing-capable sing-box.
+func (p *RoutingPolicy) CheckDomainWithMetadata(domain string, metadata *adapter.InboundContext) (sbdns.AdblockDecision, bool) {
+	result := p.Decide(domain, metadata)
+	return sbdns.AdblockDecision{Blocked: result.Blocked, Reason: result.Reason}, result.Evaluated
+}
+
+func (p *RoutingPolicy) CheckDomain(domain string) sbdns.AdblockDecision {
+	decision, _ := p.CheckDomainWithMetadata(domain, nil)
+	return decision
+}
+
+func (p *RoutingPolicy) IsPackageBypassed(packages []string) bool {
+	return p.engine.IsPackageBypassed(packages)
+}
+func (p *RoutingPolicy) RecordQuery(domain string, blocked bool, reason string, timestampMs int64) {
+	p.engine.RecordQuery(domain, blocked, reason, timestampMs)
+}

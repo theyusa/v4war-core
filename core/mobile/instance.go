@@ -46,6 +46,7 @@ var activeInstance atomic.Pointer[Instance]
 
 type StartOptions struct {
 	CoreConfig              string
+	AdblockRoutingPolicy    string
 	NeedXray                bool
 	XrayConfig              string
 	XrayOutboundDNSStrategy string
@@ -89,8 +90,9 @@ type Instance struct {
 	urlTestHistory *urltest.HistoryStorage
 	logFactory     log.Factory
 	// The route rules the router was built from, in its order, for TestRoute.
-	routeRules  []option.Rule
-	ruleSetTags []string
+	routeRules           []option.Rule
+	ruleSetTags          []string
+	adblockRoutingPolicy *adblock.RoutingPolicy
 
 	interfaceMonitor    tun.DefaultInterfaceMonitor
 	interfaceCallback   *list.Element[tun.DefaultInterfaceUpdateCallback]
@@ -160,7 +162,21 @@ func NewInstance(platform PlatformInterface, options *StartOptions) (*Instance, 
 
 	wrapper := newPlatformInterfaceWrapper(platform)
 	ctx := newBoxContext(platform, wrapper)
-	ctx = sbdns.ContextWithAdblockHook(ctx, adblock.Default())
+	var routingPolicy *adblock.RoutingPolicy
+	if options.AdblockRoutingPolicy != "" {
+		if !adblockRoutingSupported {
+			xrayStack.Close()
+			return nil, E.New("this core does not support routing adblock")
+		}
+		routingPolicy, err = adblock.NewRoutingPolicy(adblock.Default(), options.AdblockRoutingPolicy)
+		if err != nil {
+			xrayStack.Close()
+			return nil, err
+		}
+		ctx = sbdns.ContextWithAdblockHook(ctx, routingPolicy)
+	} else {
+		ctx = sbdns.ContextWithAdblockHook(ctx, adblock.Default())
+	}
 	boxOptions, err := parseConfig(ctx, options.CoreConfig)
 	if err != nil {
 		xrayStack.Close()
@@ -181,7 +197,11 @@ func NewInstance(platform PlatformInterface, options *StartOptions) (*Instance, 
 		xrayStack.Close()
 		return nil, E.Cause(err, "create service")
 	}
-	boxInstance.Router().AppendTracker(adblock.NewConnectionTracker(adblock.Default()))
+	tracker := adblock.NewConnectionTracker(adblock.Default())
+	if routingPolicy != nil {
+		tracker = adblock.NewConnectionTrackerWithPolicy(routingPolicy)
+	}
+	boxInstance.Router().AppendTracker(tracker)
 	xrayStack.PublishBoxContext(ctx)
 	var (
 		routeRules  []option.Rule
@@ -198,21 +218,22 @@ func NewInstance(platform PlatformInterface, options *StartOptions) (*Instance, 
 		}
 	}
 	instance = &Instance{
-		protectorOwner: owner,
-		wrapper:        wrapper,
-		handle:         &boxHandle{ctx: ctx, Box: boxInstance},
-		cancel:         cancel,
-		xray:           xrayStack,
-		pauseManager:   service.FromContext[pause.Manager](ctx),
-		outbounds:      service.FromContext[adapter.OutboundManager](ctx),
-		connections:    service.FromContext[adapter.ConnectionManager](ctx),
-		traffic:        service.PtrFromContext[trafficcontrol.Manager](ctx),
-		clashMode:      service.PtrFromContext[clashmode.Manager](ctx),
-		cacheFile:      service.FromContext[adapter.CacheFile](ctx),
-		urlTestHistory: urlTestHistory,
-		logFactory:     boxInstance.LogFactory(),
-		routeRules:     routeRules,
-		ruleSetTags:    ruleSetTags,
+		protectorOwner:       owner,
+		wrapper:              wrapper,
+		handle:               &boxHandle{ctx: ctx, Box: boxInstance},
+		cancel:               cancel,
+		xray:                 xrayStack,
+		pauseManager:         service.FromContext[pause.Manager](ctx),
+		outbounds:            service.FromContext[adapter.OutboundManager](ctx),
+		connections:          service.FromContext[adapter.ConnectionManager](ctx),
+		traffic:              service.PtrFromContext[trafficcontrol.Manager](ctx),
+		clashMode:            service.PtrFromContext[clashmode.Manager](ctx),
+		cacheFile:            service.FromContext[adapter.CacheFile](ctx),
+		urlTestHistory:       urlTestHistory,
+		logFactory:           boxInstance.LogFactory(),
+		routeRules:           routeRules,
+		adblockRoutingPolicy: routingPolicy,
+		ruleSetTags:          ruleSetTags,
 	}
 	instance.watchDefaultInterface(boxInstance.Network().InterfaceMonitor())
 	return instance, nil

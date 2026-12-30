@@ -120,3 +120,46 @@ func TestRoutingPolicyConnectionCallbacks(t *testing.T) {
 		})
 	}
 }
+
+func TestCNAMEKeepsUserExceptionsAndSecurityPriority(t *testing.T) {
+	engine := NewEngine()
+	engine.SetEnabled(true)
+	blocker := engine.rules.Load().blocker
+	blocker.LoadDomains("tracker.example")
+	blocker.LoadSecurityDomains("malicious.example")
+	blocker.LoadWhitelist("manual.example\n@@||source.example^")
+	blocker.LoadCustomRules("custom.example", "")
+	if engine.CheckCNAME("clean.example", "tracker.example").Blocked {
+		t.Fatal("CNAME should be disabled by default")
+	}
+	engine.SetCNAMEEnabled(true)
+	for _, original := range []string{"manual.example", "custom.example"} {
+		if engine.CheckCNAME(original, "tracker.example").Blocked {
+			t.Fatalf("explicit user allow of %s lost", original)
+		}
+	}
+	if got := engine.CheckCNAME("source.example", "malicious.example"); !got.Blocked || got.Reason != "security" {
+		t.Fatalf("remote exception masked security target: %+v", got)
+	}
+	if !engine.CheckCNAME("clean.example", "tracker.example").Blocked {
+		t.Fatal("expected CNAME target to be blocked")
+	}
+}
+
+func TestCNAMEFollowsOriginalRoutingScope(t *testing.T) {
+	engine := NewEngine()
+	engine.SetEnabled(true)
+	engine.SetCNAMEEnabled(true)
+	engine.rules.Load().blocker.LoadDomains("tracker.example")
+	policy, err := NewRoutingPolicy(engine, `{"selected_only":true,"rules":[{"mode":"apply","domain":["site.example"],"package_name":["browser"]}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata := &adapter.InboundContext{ProcessInfo: &adapter.ConnectionOwner{PackageNames: []string{"browser"}}}
+	if _, evaluated := policy.CheckDomainWithMetadata("site.example", metadata); !evaluated {
+		t.Fatal("original outside scope")
+	}
+	if !policy.CheckCNAME("site.example", "tracker.example").Blocked {
+		t.Fatal("alias incorrectly evaluated as a separate route")
+	}
+}

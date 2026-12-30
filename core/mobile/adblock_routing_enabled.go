@@ -9,4 +9,7 @@ import (
 
 var _ sbdns.MetadataAdblockHook = (*adblock.RoutingPolicy)(nil)
 
+var _ sbdns.CNAMEAdblockHook = (*adblock.Engine)(nil)
+var _ sbdns.CNAMEAdblockHook = (*adblock.RoutingPolicy)(nil)
+
 const adblockRoutingSupported = true

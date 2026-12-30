@@ -14,7 +14,7 @@ type AdBlockLogCallback interface {
 // AdblockPolicyVersion reports support for the current compiled rule representation.
 func AdblockPolicyVersion() int {
 	if adblockRoutingSupported {
-		return 5
+		return 6
 	}
 	return 4
 }
@@ -22,6 +22,11 @@ func AdblockPolicyVersion() int {
 // AdblockSetEnabled enables or disables in-process DNS adblocking without restarting VPN.
 func AdblockSetEnabled(enabled bool) {
 	adblock.Default().SetEnabled(enabled)
+}
+
+// AdblockSetCNAMEEnabled toggles inspection of DNS answers in capable builds.
+func AdblockSetCNAMEEnabled(enabled bool) {
+	adblock.Default().SetCNAMEEnabled(enabled && adblockRoutingSupported)
 }
 
 // AdblockLoadLists hot-reloads the compiled adblock rule files without restarting VPN.

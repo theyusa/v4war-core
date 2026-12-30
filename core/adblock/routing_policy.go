@@ -216,3 +216,10 @@ func (p *RoutingPolicy) IsPackageBypassed(packages []string) bool {
 func (p *RoutingPolicy) RecordQuery(domain string, blocked bool, reason string, timestampMs int64) {
 	p.engine.RecordQuery(domain, blocked, reason, timestampMs)
 }
+
+// An alias inherits the query's filtering scope. Its domain is not a new route.
+func (p *RoutingPolicy) CNAMEEnabled() bool { return p.engine.CNAMEEnabled() }
+
+func (p *RoutingPolicy) CheckCNAME(original, target string) sbdns.AdblockDecision {
+	return p.engine.CheckCNAME(original, target)
+}

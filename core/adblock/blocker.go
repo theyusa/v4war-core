@@ -113,8 +113,9 @@ type Blocker struct {
 
 // BlockResult holds the result of a domain check.
 type BlockResult struct {
-	Blocked   bool
-	BlockedBy string // "ad", "security", "custom", or ""
+	Blocked       bool
+	ExplicitAllow bool
+	BlockedBy     string // "ad", "security", "custom", or ""
 }
 
 // NewBlocker creates a new Blocker instance.
@@ -341,7 +342,7 @@ func (b *Blocker) IsBlocked(domain string) BlockResult {
 
 	// Priority 1: Custom allow rules
 	if checkDomainAndParents(domain, b.customAllowDomains) || matchesWildcard(domain, b.wildcardAllows) {
-		return BlockResult{Blocked: false}
+		return BlockResult{ExplicitAllow: true}
 	}
 
 	// Priority 2: Custom block rules
@@ -351,7 +352,7 @@ func (b *Blocker) IsBlocked(domain string) BlockResult {
 
 	// Priority 3: Whitelist
 	if checkDomainAndParents(domain, b.whitelistedDomains) || matchesWildcard(domain, b.wildcardWhitelist) {
-		return BlockResult{Blocked: false}
+		return BlockResult{ExplicitAllow: true}
 	}
 
 	// Priority 4: Security domains (malware/phishing)

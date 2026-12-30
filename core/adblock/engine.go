@@ -26,6 +26,7 @@ type ruleSnapshot struct {
 type Engine struct {
 	bypassPackages atomic.Pointer[map[string]struct{}]
 	enabled        atomic.Bool
+	cnameEnabled   atomic.Bool
 	rules          atomic.Pointer[ruleSnapshot]
 	callback       atomic.Pointer[callbackBox]
 
@@ -107,6 +108,26 @@ func (e *Engine) CheckDomain(domain string) sbdns.AdblockDecision {
 		Blocked: res.Blocked,
 		Reason:  res.BlockedBy,
 	}
+}
+
+func (e *Engine) SetCNAMEEnabled(enabled bool) {
+	e.cnameEnabled.Store(enabled)
+}
+
+func (e *Engine) CNAMEEnabled() bool {
+	return e.enabled.Load() && e.cnameEnabled.Load()
+}
+
+func (e *Engine) CheckCNAME(original, target string) sbdns.AdblockDecision {
+	if !e.CNAMEEnabled() {
+		return sbdns.AdblockDecision{}
+	}
+	blocker := e.rules.Load().blocker
+	if blocker.IsBlocked(original).ExplicitAllow {
+		return sbdns.AdblockDecision{}
+	}
+	result := blocker.IsBlocked(target)
+	return sbdns.AdblockDecision{Blocked: result.Blocked, Reason: result.BlockedBy}
 }
 
 // RecordQuery implements github.com/sagernet/sing-box/dns.AdblockHook.

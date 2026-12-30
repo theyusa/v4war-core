@@ -92,10 +92,15 @@ type Blocker struct {
 	// Ad domains (main blocklist, pointer-free compact arena)
 	adDomains *compactDomainSet
 	// Security domains (malware/phishing, pointer-free compact arena)
-	securityDomains *compactDomainSet
+	securityDomains    *compactDomainSet
+	securityScopes     []securityScope
+	securityScopedOnly map[string]struct{}
 	// Whitelisted domains (always allowed)
 	whitelistedDomains map[string]struct{}
 	listExceptions     map[string]struct{}
+	curatedExceptions  map[string]struct{}
+	importantBlocks    map[string]struct{}
+	importantAllows    map[string]struct{}
 	// Custom allow rules (@@||example.com^)
 	customAllowDomains map[string]struct{}
 	// Custom block rules (||example.com^)
@@ -135,12 +140,92 @@ func (b *Blocker) LoadDomains(data string) int {
 
 // LoadSecurityDomains loads security (malware/phishing) domains.
 func (b *Blocker) LoadSecurityDomains(data string) int {
-	next := loadCompactDomainSetFromString(data)
+	count, _ := b.loadSecurity(func(consume func(string)) error {
+		for _, line := range strings.Split(data, "\n") {
+			consume(line)
+		}
+		return nil
+	})
+	return count
+}
+
+type securityScope struct {
+	blocks, importantBlocks *compactDomainSet
+	allows, importantAllows map[string]struct{}
+}
+
+type compactSetBuilder struct {
+	raw   []byte
+	spans []domainSpan
+}
+
+func (b *compactSetBuilder) add(domain string) {
+	start := uint32(len(b.raw))
+	b.raw = append(b.raw, domain...)
+	b.spans = append(b.spans, domainSpan{start: start, end: uint32(len(b.raw))})
+}
+
+func (b *compactSetBuilder) build() *compactDomainSet {
+	return buildCompactDomainSet(b.raw, b.spans)
+}
+
+func (b *Blocker) loadSecurity(scan func(func(string)) error) (int, error) {
+	type scopeBuilder struct {
+		blocks, importantBlocks compactSetBuilder
+		allows, importantAllows map[string]struct{}
+	}
+	var regular compactSetBuilder
+	scoped := make(map[string]*scopeBuilder)
+	scopedOnly := make(map[string]struct{})
+	err := scan(func(line string) {
+		domain := normalizeRuleDomain(line)
+		if domain == "" {
+			return
+		}
+		if strings.HasPrefix(domain, "@scoped-only:") {
+			scopedOnly[strings.TrimPrefix(domain, "@scoped-only:")] = struct{}{}
+			return
+		}
+		if !strings.HasPrefix(domain, "@scope:") {
+			regular.add(domain)
+			return
+		}
+		parts := strings.SplitN(domain, ":", 4)
+		if len(parts) != 4 || parts[3] == "" {
+			return
+		}
+		scope := scoped[parts[1]]
+		if scope == nil {
+			scope = &scopeBuilder{allows: make(map[string]struct{}), importantAllows: make(map[string]struct{})}
+			scoped[parts[1]] = scope
+		}
+		switch parts[2] {
+		case "block":
+			scope.blocks.add(parts[3])
+		case "important-block":
+			scope.importantBlocks.add(parts[3])
+		case "allow":
+			scope.allows[parts[3]] = struct{}{}
+		case "important-allow":
+			scope.importantAllows[parts[3]] = struct{}{}
+		}
+	})
+	if err != nil {
+		return 0, err
+	}
+	next := regular.build()
+	count := next.len()
+	scopes := make([]securityScope, 0, len(scoped))
+	for _, scope := range scoped {
+		blocks, important := scope.blocks.build(), scope.importantBlocks.build()
+		scopes = append(scopes, securityScope{blocks, important, scope.allows, scope.importantAllows})
+	}
 	b.mu.Lock()
 	b.securityDomains = next
-	count := next.len()
+	b.securityScopes = scopes
+	b.securityScopedOnly = scopedOnly
 	b.mu.Unlock()
-	return count
+	return count, nil
 }
 
 func loadCompactDomainSetFromString(data string) *compactDomainSet {
@@ -168,13 +253,22 @@ func (b *Blocker) LoadWhitelist(data string) int {
 func (b *Blocker) loadWhitelist(lines []string) int {
 	next := make(map[string]struct{})
 	exceptions := make(map[string]struct{})
+	curated := make(map[string]struct{})
+	importantBlocks := make(map[string]struct{})
+	importantAllows := make(map[string]struct{})
 	var wildcards []string
 	for _, line := range lines {
 		domain := normalizeRuleDomain(line)
 		if domain == "" {
 			continue
 		}
-		if strings.HasPrefix(domain, "@@||") && strings.HasSuffix(domain, "^") {
+		if strings.HasPrefix(domain, "@curated:") {
+			curated[strings.TrimPrefix(domain, "@curated:")] = struct{}{}
+		} else if strings.HasPrefix(domain, "@@||") && strings.HasSuffix(domain, "^$important") {
+			importantAllows[strings.TrimSuffix(strings.TrimPrefix(domain, "@@||"), "^$important")] = struct{}{}
+		} else if strings.HasPrefix(domain, "||") && strings.HasSuffix(domain, "^$important") {
+			importantBlocks[strings.TrimSuffix(strings.TrimPrefix(domain, "||"), "^$important")] = struct{}{}
+		} else if strings.HasPrefix(domain, "@@||") && strings.HasSuffix(domain, "^") {
 			exceptions[strings.TrimSuffix(strings.TrimPrefix(domain, "@@||"), "^")] = struct{}{}
 		} else if strings.HasPrefix(domain, "*.") {
 			wildcards = append(wildcards, domain[2:])
@@ -185,9 +279,12 @@ func (b *Blocker) loadWhitelist(lines []string) int {
 	b.mu.Lock()
 	b.whitelistedDomains = next
 	b.listExceptions = exceptions
+	b.curatedExceptions = curated
+	b.importantBlocks = importantBlocks
+	b.importantAllows = importantAllows
 	b.wildcardWhitelist = wildcards
 	b.mu.Unlock()
-	return len(next) + len(wildcards) + len(exceptions)
+	return len(next) + len(wildcards) + len(exceptions) + len(curated) + len(importantAllows)
 }
 
 // LoadCustomRules loads custom allow and block rules.
@@ -258,10 +355,38 @@ func (b *Blocker) IsBlocked(domain string) BlockResult {
 	}
 
 	// Priority 4: Security domains (malware/phishing)
-	if checkCompactDomainAndParents(domain, b.securityDomains) {
-		return BlockResult{Blocked: true, BlockedBy: "security"}
+	if len(b.securityScopedOnly) == 0 {
+		if checkCompactDomainAndParents(domain, b.securityDomains) {
+			return BlockResult{Blocked: true, BlockedBy: "security"}
+		}
+	} else {
+		for candidate := domain; ; {
+			if _, scopedOnly := b.securityScopedOnly[candidate]; !scopedOnly && b.securityDomains.contains(candidate) {
+				return BlockResult{Blocked: true, BlockedBy: "security"}
+			}
+			_, parent, found := strings.Cut(candidate, ".")
+			if !found {
+				break
+			}
+			candidate = parent
+		}
+	}
+	for _, scope := range b.securityScopes {
+		if checkDomainAndParents(domain, scope.importantAllows) {
+			continue
+		}
+		if checkCompactDomainAndParents(domain, scope.importantBlocks) ||
+			(!checkDomainAndParents(domain, scope.allows) && checkCompactDomainAndParents(domain, scope.blocks)) {
+			return BlockResult{Blocked: true, BlockedBy: "security"}
+		}
 	}
 
+	if checkDomainAndParents(domain, b.curatedExceptions) || checkDomainAndParents(domain, b.importantAllows) {
+		return BlockResult{Blocked: false}
+	}
+	if checkDomainAndParents(domain, b.importantBlocks) {
+		return BlockResult{Blocked: true, BlockedBy: "ad"}
+	}
 	if checkDomainAndParents(domain, b.listExceptions) {
 		return BlockResult{Blocked: false}
 	}
@@ -290,15 +415,7 @@ func (b *Blocker) LoadDomainsFromFile(path string) (int, error) {
 
 // LoadSecurityDomainsFromFile streams malware/phishing domains from a file into the compact arena.
 func (b *Blocker) LoadSecurityDomainsFromFile(path string) (int, error) {
-	next, err := loadCompactDomainSetFromFile(path)
-	if err != nil {
-		return 0, err
-	}
-	b.mu.Lock()
-	b.securityDomains = next
-	count := next.len()
-	b.mu.Unlock()
-	return count, nil
+	return b.loadSecurity(func(consume func(string)) error { return scanRuleFile(path, consume) })
 }
 
 // LoadWhitelistFromFile streams whitelist domains and wildcards from a file.

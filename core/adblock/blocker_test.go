@@ -249,3 +249,34 @@ func TestFailedReloadRetainsPreviousRules(t *testing.T) {
 		t.Fatal("failed reload changed live rules")
 	}
 }
+
+func TestImportantRulesAndCuratedExceptions(t *testing.T) {
+	b := NewBlocker()
+	b.LoadDomains("ads.example.org")
+	b.LoadSecurityDomains("bad.example.org")
+	b.LoadWhitelist("@@||example.org^\n||example.org^$important\n@@||safe.example.org^$important\n@curated:bank.example.org")
+	for _, domain := range []string{"ads.example.org", "bad.example.org"} {
+		if !b.IsBlocked(domain).Blocked {
+			t.Fatalf("%s should remain blocked", domain)
+		}
+	}
+	for _, domain := range []string{"safe.example.org", "bank.example.org"} {
+		if b.IsBlocked(domain).Blocked {
+			t.Fatalf("%s should be allowed", domain)
+		}
+	}
+}
+
+func TestSecurityExceptionsAreScoped(t *testing.T) {
+	b := NewBlocker()
+	b.LoadSecurityDomains("example.org\n@scoped-only:example.org\n@scope:1:block:example.org\n@scope:1:allow:safe.example.org\n@scope:2:block:bad.safe.example.org\nbad.safe.example.org\n@scoped-only:bad.safe.example.org")
+	if b.IsBlocked("safe.example.org").Blocked {
+		t.Fatal("same source exception ignored")
+	}
+	if !b.IsBlocked("bad.safe.example.org").Blocked {
+		t.Fatal("exception escaped source")
+	}
+	if !b.IsBlocked("other.example.org").Blocked {
+		t.Fatal("other subdomain unexpectedly allowed")
+	}
+}

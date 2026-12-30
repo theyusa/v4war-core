@@ -214,3 +214,38 @@ func BenchmarkLoadDomainsFromFile(b *testing.B) {
 		}
 	}
 }
+
+func TestListExceptionCannotOverrideSecurity(t *testing.T) {
+	b := NewBlocker()
+	b.LoadDomains("tracker.example.org")
+	b.LoadSecurityDomains("malware.example.org")
+	b.LoadWhitelist("@@||example.org^")
+	if b.IsBlocked("tracker.example.org").Blocked {
+		t.Fatal("list exception should allow advertising domain")
+	}
+	if result := b.IsBlocked("malware.example.org"); !result.Blocked || result.BlockedBy != "security" {
+		t.Fatalf("security decision: %+v", result)
+	}
+}
+
+func TestFailedReloadRetainsPreviousRules(t *testing.T) {
+	e := NewEngine()
+	e.SetEnabled(true)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ads.txt")
+	if err := os.WriteFile(path, []byte("old.example.org\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.LoadLists(path, "", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("new.example.org\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.LoadLists(path, filepath.Join(dir, "missing"), "", "", ""); err == nil {
+		t.Fatal("expected error")
+	}
+	if !e.CheckDomain("old.example.org").Blocked || e.CheckDomain("new.example.org").Blocked {
+		t.Fatal("failed reload changed live rules")
+	}
+}

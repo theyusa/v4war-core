@@ -85,7 +85,7 @@ func normalizeRuleDomainBytes(line []byte) []byte {
 }
 
 // Blocker handles domain blocking with priority-based rules.
-// Priority order: custom allow > custom block > whitelist > security > ad blocklist.
+// Priority order: custom allow > custom block > whitelist > security > list exceptions > ad blocklist.
 type Blocker struct {
 	mu sync.RWMutex
 
@@ -95,6 +95,7 @@ type Blocker struct {
 	securityDomains *compactDomainSet
 	// Whitelisted domains (always allowed)
 	whitelistedDomains map[string]struct{}
+	listExceptions     map[string]struct{}
 	// Custom allow rules (@@||example.com^)
 	customAllowDomains map[string]struct{}
 	// Custom block rules (||example.com^)
@@ -161,14 +162,21 @@ func loadCompactDomainSetFromString(data string) *compactDomainSet {
 // Entries with a "*." prefix are treated as wildcard suffix patterns
 // (e.g., "*.example.com" matches "x.example.com" but not "example.com").
 func (b *Blocker) LoadWhitelist(data string) int {
+	return b.loadWhitelist(strings.Split(data, "\n"))
+}
+
+func (b *Blocker) loadWhitelist(lines []string) int {
 	next := make(map[string]struct{})
+	exceptions := make(map[string]struct{})
 	var wildcards []string
-	for _, line := range strings.Split(data, "\n") {
+	for _, line := range lines {
 		domain := normalizeRuleDomain(line)
 		if domain == "" {
 			continue
 		}
-		if strings.HasPrefix(domain, "*.") {
+		if strings.HasPrefix(domain, "@@||") && strings.HasSuffix(domain, "^") {
+			exceptions[strings.TrimSuffix(strings.TrimPrefix(domain, "@@||"), "^")] = struct{}{}
+		} else if strings.HasPrefix(domain, "*.") {
 			wildcards = append(wildcards, domain[2:])
 		} else {
 			next[domain] = struct{}{}
@@ -176,10 +184,10 @@ func (b *Blocker) LoadWhitelist(data string) int {
 	}
 	b.mu.Lock()
 	b.whitelistedDomains = next
+	b.listExceptions = exceptions
 	b.wildcardWhitelist = wildcards
-	count := len(next) + len(wildcards)
 	b.mu.Unlock()
-	return count
+	return len(next) + len(wildcards) + len(exceptions)
 }
 
 // LoadCustomRules loads custom allow and block rules.
@@ -254,6 +262,10 @@ func (b *Blocker) IsBlocked(domain string) BlockResult {
 		return BlockResult{Blocked: true, BlockedBy: "security"}
 	}
 
+	if checkDomainAndParents(domain, b.listExceptions) {
+		return BlockResult{Blocked: false}
+	}
+
 	// Priority 5: Ad domains
 	if checkCompactDomainAndParents(domain, b.adDomains) {
 		return BlockResult{Blocked: true, BlockedBy: "ad"}
@@ -291,16 +303,11 @@ func (b *Blocker) LoadSecurityDomainsFromFile(path string) (int, error) {
 
 // LoadWhitelistFromFile streams whitelist domains and wildcards from a file.
 func (b *Blocker) LoadWhitelistFromFile(path string) (int, error) {
-	next, wildcards, err := loadDomainSetAndWildcardsFromFile(path)
-	if err != nil {
+	var lines []string
+	if err := scanRuleFile(path, func(line string) { lines = append(lines, line) }); err != nil {
 		return 0, err
 	}
-	b.mu.Lock()
-	b.whitelistedDomains = next
-	b.wildcardWhitelist = wildcards
-	count := len(next) + len(wildcards)
-	b.mu.Unlock()
-	return count, nil
+	return b.loadWhitelist(lines), nil
 }
 
 // LoadCustomRulesFromFiles streams custom allow and block rules from files.

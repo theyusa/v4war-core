@@ -18,19 +18,19 @@ type callbackBox struct {
 }
 
 // Engine owns the live Blocker, atomic enabled flag, statistics, and log callback.
+type ruleSnapshot struct {
+	blocker                                                                *Blocker
+	adCount, securityCount, whitelistCount, customAllowCnt, customBlockCnt int64
+}
+
 type Engine struct {
 	bypassPackages atomic.Pointer[map[string]struct{}]
 	enabled        atomic.Bool
-	blocker        *Blocker
+	rules          atomic.Pointer[ruleSnapshot]
 	callback       atomic.Pointer[callbackBox]
 
 	totalQueries   atomic.Int64
 	blockedQueries atomic.Int64
-	adCount        atomic.Int64
-	securityCount  atomic.Int64
-	whitelistCount atomic.Int64
-	customAllowCnt atomic.Int64
-	customBlockCnt atomic.Int64
 }
 
 var defaultEngine = NewEngine()
@@ -42,9 +42,9 @@ func Default() *Engine {
 
 // NewEngine creates an independent Engine instance.
 func NewEngine() *Engine {
-	return &Engine{
-		blocker: NewBlocker(),
-	}
+	e := &Engine{}
+	e.rules.Store(&ruleSnapshot{blocker: NewBlocker()})
+	return e
 }
 
 func (e *Engine) SetEnabled(enabled bool) {
@@ -63,33 +63,37 @@ func (e *Engine) SetLogCallback(cb LogCallback) {
 	e.callback.Store(&callbackBox{cb: cb})
 }
 
-// LoadLists hot-reloads all compiled list files sequentially via streaming I/O
+// LoadLists loads all compiled list files before publishing the new blocker
 // so raw file contents are never copied into persistent Go heap strings.
 func (e *Engine) LoadLists(adFile, securityFile, whitelistFile, customAllowFile, customBlockFile string) error {
-	adCnt, err := e.blocker.LoadDomainsFromFile(adFile)
+	next := NewBlocker()
+	adCnt, err := next.LoadDomainsFromFile(adFile)
 	if err != nil {
 		return err
 	}
-	e.adCount.Store(int64(adCnt))
 
-	securityCnt, err := e.blocker.LoadSecurityDomainsFromFile(securityFile)
+	securityCnt, err := next.LoadSecurityDomainsFromFile(securityFile)
 	if err != nil {
 		return err
 	}
-	e.securityCount.Store(int64(securityCnt))
 
-	whitelistCnt, err := e.blocker.LoadWhitelistFromFile(whitelistFile)
+	whitelistCnt, err := next.LoadWhitelistFromFile(whitelistFile)
 	if err != nil {
 		return err
 	}
-	e.whitelistCount.Store(int64(whitelistCnt))
 
-	allowCnt, blockCnt, err := e.blocker.LoadCustomRulesFromFiles(customAllowFile, customBlockFile)
+	allowCnt, blockCnt, err := next.LoadCustomRulesFromFiles(customAllowFile, customBlockFile)
 	if err != nil {
 		return err
 	}
-	e.customAllowCnt.Store(int64(allowCnt))
-	e.customBlockCnt.Store(int64(blockCnt))
+	e.rules.Store(&ruleSnapshot{
+		blocker:        next,
+		adCount:        int64(adCnt),
+		securityCount:  int64(securityCnt),
+		whitelistCount: int64(whitelistCnt),
+		customAllowCnt: int64(allowCnt),
+		customBlockCnt: int64(blockCnt),
+	})
 	return nil
 }
 
@@ -98,7 +102,7 @@ func (e *Engine) CheckDomain(domain string) sbdns.AdblockDecision {
 	if !e.enabled.Load() {
 		return sbdns.AdblockDecision{}
 	}
-	res := e.blocker.IsBlocked(domain)
+	res := e.rules.Load().blocker.IsBlocked(domain)
 	return sbdns.AdblockDecision{
 		Blocked: res.Blocked,
 		Reason:  res.BlockedBy,
@@ -128,6 +132,7 @@ func (e *Engine) CheckAndRecord(domain string) (blocked bool, reason string) {
 
 // StatsJSON returns a JSON snapshot of counters and active rule counts.
 func (e *Engine) StatsJSON() string {
+	rules := e.rules.Load()
 	payload := struct {
 		Enabled          bool  `json:"enabled"`
 		TotalQueries     int64 `json:"total_queries"`
@@ -142,11 +147,11 @@ func (e *Engine) StatsJSON() string {
 		Enabled:          e.enabled.Load(),
 		TotalQueries:     e.totalQueries.Load(),
 		BlockedQueries:   e.blockedQueries.Load(),
-		AdRules:          e.adCount.Load(),
-		SecurityRules:    e.securityCount.Load(),
-		WhitelistRules:   e.whitelistCount.Load(),
-		CustomAllowRules: e.customAllowCnt.Load(),
-		CustomBlockRules: e.customBlockCnt.Load(),
+		AdRules:          rules.adCount,
+		SecurityRules:    rules.securityCount,
+		WhitelistRules:   rules.whitelistCount,
+		CustomAllowRules: rules.customAllowCnt,
+		CustomBlockRules: rules.customBlockCnt,
 	}
 	payload.ActiveRules = payload.AdRules + payload.SecurityRules + payload.WhitelistRules + payload.CustomAllowRules + payload.CustomBlockRules
 	raw, err := json.Marshal(payload)

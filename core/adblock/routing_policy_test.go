@@ -1,8 +1,11 @@
 package adblock
 
 import (
+	"context"
 	"github.com/sagernet/sing-box/adapter"
 	sbdns "github.com/sagernet/sing-box/dns"
+	N "github.com/sagernet/sing/common/network"
+	"net"
 	"testing"
 )
 
@@ -83,4 +86,37 @@ func TestRoutingPolicyFirstMatchAndUnknownGuard(t *testing.T) {
 		t.Fatal("unsupported policy condition accepted")
 	}
 	var _ sbdns.AdblockHook = policy
+}
+
+func TestRoutingPolicyConnectionCallbacks(t *testing.T) {
+	engine := NewEngine()
+	engine.SetEnabled(true)
+	engine.rules.Load().blocker.LoadDomains("ads.example.org\n")
+	policy, err := NewRoutingPolicy(engine, `{"rules":[{"mode":"bypass","package_name":["bank"]}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracker := NewConnectionTrackerWithPolicy(policy)
+	for _, app := range []string{"bank", "browser"} {
+		t.Run(app, func(t *testing.T) {
+			metadata := adapter.InboundContext{Domain: "ads.example.org", ProcessInfo: &adapter.ConnectionOwner{PackageNames: []string{app}}}
+			blocked := app != "bank"
+			stream, other := net.Pipe()
+			defer stream.Close()
+			defer other.Close()
+			if got := tracker.RoutedConnection(context.Background(), stream, metadata, nil, nil); (got != stream) != blocked {
+				t.Fatal("TCP decision differs from policy")
+			}
+			packet := &bypassTestPacketConn{}
+			if got := tracker.RoutedPacketConnection(context.Background(), packet, metadata, nil, nil); (got != packet) != blocked || packet.closed != blocked {
+				t.Fatal("UDP decision differs from policy")
+			}
+			for _, network := range []string{N.NetworkTCP, N.NetworkUDP} {
+				metadata.Network = network
+				if tracker.RejectFlow(metadata) != blocked {
+					t.Fatalf("%s fast path differs", network)
+				}
+			}
+		})
+	}
 }

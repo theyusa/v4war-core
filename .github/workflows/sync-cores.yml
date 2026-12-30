@@ -1,8 +1,6 @@
 name: Sync Core Forks
 
 on:
-  schedule:
-    - cron: '0 4 * * *'
   workflow_dispatch:
 
 permissions:
@@ -32,14 +30,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          read -r XRAY_SHA XRAY_DATE < <(gh api repos/theyusa/v4war-xray-core/commits/main --jq '[.sha, .commit.committer.date] | @tsv')
-          read -r SINGBOX_SHA SINGBOX_DATE < <(gh api repos/theyusa/v4war-sing-box/commits/main --jq '[.sha, .commit.committer.date] | @tsv')
-          XRAY_SHORT=${XRAY_SHA:0:12}
-          SINGBOX_SHORT=${SINGBOX_SHA:0:12}
-          XRAY_TS=$(date -u -d "$XRAY_DATE" +"%Y%m%d%H%M%S")
-          SINGBOX_TS=$(date -u -d "$SINGBOX_DATE" +"%Y%m%d%H%M%S")
-          XRAY_VER="v0.0.0-${XRAY_TS}-${XRAY_SHORT}"
-          SINGBOX_VER="v1.14.9-0.${SINGBOX_TS}-${SINGBOX_SHORT}"
+          XRAY_SHA=$(gh api repos/theyusa/v4war-xray-core/commits/main --jq '.sha')
+          SINGBOX_SHA=$(gh api repos/theyusa/v4war-sing-box/commits/main --jq '.sha')
+          XRAY_VER=$(GOWORK=off go list -m -f '{{.Version}}' "github.com/theyusa/v4war-xray-core@${XRAY_SHA}")
+          SINGBOX_VER=$(GOWORK=off go list -m -f '{{.Version}}' "github.com/theyusa/v4war-sing-box@${SINGBOX_SHA}")
           echo "xray_sha=$XRAY_SHA" >> "$GITHUB_OUTPUT"
           echo "singbox_sha=$SINGBOX_SHA" >> "$GITHUB_OUTPUT"
           echo "xray_ver=$XRAY_VER" >> "$GITHUB_OUTPUT"

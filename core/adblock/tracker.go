@@ -43,12 +43,16 @@ func (t *ConnectionTracker) decide(metadata adapter.InboundContext, recordAllowe
 	}
 	decision := t.policy.Decide(domain, &metadata)
 	if decision.Evaluated && (decision.Blocked || recordAllowed) {
-		t.policy.RecordQuery(domain, decision.Blocked, decision.Reason, 0)
+		t.policy.engine.recordConnection(domain, decision.Blocked, t.policy.logReason(decision, &metadata, transportStage(metadata.Network)))
 	}
 	return decision.Blocked
 }
 
-func (t *ConnectionTracker) RoutedConnection(_ context.Context, conn net.Conn, metadata adapter.InboundContext, _ adapter.Rule, _ adapter.Outbound) net.Conn {
+func (t *ConnectionTracker) RoutedConnection(_ context.Context, conn net.Conn, metadata adapter.InboundContext, _ adapter.Rule, outbound adapter.Outbound) net.Conn {
+	if outbound != nil {
+		metadata.OutboundChain = []adapter.Outbound{outbound}
+	}
+	metadata.Network = N.NetworkTCP
 	if t.decide(metadata, true) {
 		_ = conn.Close()
 		return &blockedConn{Conn: conn}
@@ -56,7 +60,11 @@ func (t *ConnectionTracker) RoutedConnection(_ context.Context, conn net.Conn, m
 	return conn
 }
 
-func (t *ConnectionTracker) RoutedPacketConnection(_ context.Context, conn N.PacketConn, metadata adapter.InboundContext, _ adapter.Rule, _ adapter.Outbound) N.PacketConn {
+func (t *ConnectionTracker) RoutedPacketConnection(_ context.Context, conn N.PacketConn, metadata adapter.InboundContext, _ adapter.Rule, outbound adapter.Outbound) N.PacketConn {
+	if outbound != nil {
+		metadata.OutboundChain = []adapter.Outbound{outbound}
+	}
+	metadata.Network = N.NetworkUDP
 	if t.decide(metadata, true) {
 		_ = conn.Close()
 		return &blockedPacketConn{PacketConn: conn}
@@ -64,14 +72,17 @@ func (t *ConnectionTracker) RoutedPacketConnection(_ context.Context, conn N.Pac
 	return conn
 }
 
-func (t *ConnectionTracker) RoutedFlow(_ context.Context, metadata adapter.InboundContext, _ adapter.Rule, _ adapter.Outbound) tun.FlowTracker {
+func (t *ConnectionTracker) RoutedFlow(_ context.Context, metadata adapter.InboundContext, _ adapter.Rule, outbound adapter.Outbound) tun.FlowTracker {
+	if outbound != nil {
+		metadata.OutboundChain = []adapter.Outbound{outbound}
+	}
 	// RejectFlow has already recorded rejected flows. Record once when an allowed
 	// flow is actually routed by the offload path.
 	if t != nil && t.policy != nil && metadata.Protocol != C.ProtocolDNS {
 		domain := domainFromMetadata(metadata)
 		decision := t.policy.Decide(domain, &metadata)
 		if decision.Evaluated && !decision.Blocked {
-			t.policy.RecordQuery(domain, false, decision.Reason, 0)
+			t.policy.engine.recordConnection(domain, false, t.policy.logReason(decision, &metadata, transportStage(metadata.Network)))
 		}
 	}
 	return nil
@@ -82,6 +93,13 @@ func (t *ConnectionTracker) RejectFlow(metadata adapter.InboundContext) bool {
 		return false
 	}
 	return t.decide(metadata, false)
+}
+
+func transportStage(network string) string {
+	if network == N.NetworkUDP {
+		return "udp"
+	}
+	return "tcp"
 }
 
 func domainFromMetadata(metadata adapter.InboundContext) string {

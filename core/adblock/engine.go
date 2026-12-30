@@ -2,6 +2,7 @@ package adblock
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -19,19 +20,22 @@ type callbackBox struct {
 
 // Engine owns the live Blocker, atomic enabled flag, statistics, and log callback.
 type ruleSnapshot struct {
+	generation                                                             string
 	blocker                                                                *Blocker
 	adCount, securityCount, whitelistCount, customAllowCnt, customBlockCnt int64
 }
 
 type Engine struct {
-	bypassPackages atomic.Pointer[map[string]struct{}]
-	enabled        atomic.Bool
-	cnameEnabled   atomic.Bool
-	rules          atomic.Pointer[ruleSnapshot]
-	callback       atomic.Pointer[callbackBox]
+	bypassPackages  atomic.Pointer[map[string]struct{}]
+	enabled         atomic.Bool
+	cnameEnabled    atomic.Bool
+	detailedLogging atomic.Bool
+	rules           atomic.Pointer[ruleSnapshot]
+	callback        atomic.Pointer[callbackBox]
 
-	totalQueries   atomic.Int64
-	blockedQueries atomic.Int64
+	totalQueries      atomic.Int64
+	blockedQueries    atomic.Int64
+	connectionQueries atomic.Int64
 }
 
 var defaultEngine = NewEngine()
@@ -89,6 +93,7 @@ func (e *Engine) LoadLists(adFile, securityFile, whitelistFile, customAllowFile,
 	}
 	e.rules.Store(&ruleSnapshot{
 		blocker:        next,
+		generation:     filepath.Base(filepath.Dir(adFile)),
 		adCount:        int64(adCnt),
 		securityCount:  int64(securityCnt),
 		whitelistCount: int64(whitelistCnt),
@@ -144,6 +149,11 @@ func (e *Engine) RecordQuery(domain string, blocked bool, reason string, timesta
 	}
 }
 
+func (e *Engine) recordConnection(domain string, blocked bool, reason string) {
+	e.connectionQueries.Add(1)
+	e.RecordQuery(domain, blocked, reason, 0)
+}
+
 // CheckAndRecord evaluates a domain and records the query event (used by Xray DNS pipeline).
 func (e *Engine) CheckAndRecord(domain string) (blocked bool, reason string) {
 	decision := e.CheckDomain(domain)
@@ -155,24 +165,26 @@ func (e *Engine) CheckAndRecord(domain string) (blocked bool, reason string) {
 func (e *Engine) StatsJSON() string {
 	rules := e.rules.Load()
 	payload := struct {
-		Enabled          bool  `json:"enabled"`
-		TotalQueries     int64 `json:"total_queries"`
-		BlockedQueries   int64 `json:"blocked_queries"`
-		AdRules          int64 `json:"ad_rules"`
-		SecurityRules    int64 `json:"security_rules"`
-		WhitelistRules   int64 `json:"whitelist_rules"`
-		CustomAllowRules int64 `json:"custom_allow_rules"`
-		CustomBlockRules int64 `json:"custom_block_rules"`
-		ActiveRules      int64 `json:"active_rules"`
+		Enabled           bool  `json:"enabled"`
+		TotalQueries      int64 `json:"total_queries"`
+		ConnectionQueries int64 `json:"connection_queries"`
+		BlockedQueries    int64 `json:"blocked_queries"`
+		AdRules           int64 `json:"ad_rules"`
+		SecurityRules     int64 `json:"security_rules"`
+		WhitelistRules    int64 `json:"whitelist_rules"`
+		CustomAllowRules  int64 `json:"custom_allow_rules"`
+		CustomBlockRules  int64 `json:"custom_block_rules"`
+		ActiveRules       int64 `json:"active_rules"`
 	}{
-		Enabled:          e.enabled.Load(),
-		TotalQueries:     e.totalQueries.Load(),
-		BlockedQueries:   e.blockedQueries.Load(),
-		AdRules:          rules.adCount,
-		SecurityRules:    rules.securityCount,
-		WhitelistRules:   rules.whitelistCount,
-		CustomAllowRules: rules.customAllowCnt,
-		CustomBlockRules: rules.customBlockCnt,
+		Enabled:           e.enabled.Load(),
+		TotalQueries:      e.totalQueries.Load(),
+		ConnectionQueries: e.connectionQueries.Load(),
+		BlockedQueries:    e.blockedQueries.Load(),
+		AdRules:           rules.adCount,
+		SecurityRules:     rules.securityCount,
+		WhitelistRules:    rules.whitelistCount,
+		CustomAllowRules:  rules.customAllowCnt,
+		CustomBlockRules:  rules.customBlockCnt,
 	}
 	payload.ActiveRules = payload.AdRules + payload.SecurityRules + payload.WhitelistRules + payload.CustomAllowRules + payload.CustomBlockRules
 	raw, err := json.Marshal(payload)
@@ -185,6 +197,7 @@ func (e *Engine) StatsJSON() string {
 // ClearStats resets query counters without clearing loaded rules.
 func (e *Engine) ClearStats() {
 	e.totalQueries.Store(0)
+	e.connectionQueries.Store(0)
 	e.blockedQueries.Store(0)
 }
 

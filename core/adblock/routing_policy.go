@@ -16,15 +16,18 @@ type RoutingPolicy struct {
 	engine       *Engine
 	selectedOnly bool
 	rules        []routingRule
+	temporary    temporaryAllows
 }
 
 type RoutingDecision struct {
-	Evaluated bool   `json:"evaluated"`
-	Blocked   bool   `json:"blocked"`
-	Reason    string `json:"reason,omitempty"`
-	RuleID    string `json:"rule_id,omitempty"`
-	RuleName  string `json:"rule_name,omitempty"`
-	Mode      string `json:"mode"`
+	Evaluated   bool   `json:"evaluated"`
+	Blocked     bool   `json:"blocked"`
+	Reason      string `json:"reason,omitempty"`
+	RuleID      string `json:"rule_id,omitempty"`
+	RuleName    string `json:"rule_name,omitempty"`
+	Mode        string `json:"mode"`
+	matchedRule string
+	generation  string
 }
 
 type routingConfig struct {
@@ -194,15 +197,20 @@ func (p *RoutingPolicy) Decide(domain string, metadata *adapter.InboundContext) 
 	if !enabled {
 		return result
 	}
-	decision := p.engine.CheckDomain(copyMetadata.Domain)
-	result.Evaluated, result.Blocked, result.Reason = true, decision.Blocked, decision.Reason
+	snapshot := p.engine.rules.Load()
+	decision := snapshot.blocker.IsBlocked(copyMetadata.Domain)
+	result.Evaluated, result.Blocked, result.Reason = true, decision.Blocked, decision.BlockedBy
+	result.matchedRule, result.generation = decision.MatchedRule, snapshot.generation
+	if result.Blocked && result.Reason == "ad" && p.temporary.allows(copyMetadata.Domain, &copyMetadata) {
+		result.Blocked, result.Reason = false, "temporary_allow"
+	}
 	return result
 }
 
 // Implements the optional contextual DNS hook on the routing-capable sing-box.
 func (p *RoutingPolicy) CheckDomainWithMetadata(domain string, metadata *adapter.InboundContext) (sbdns.AdblockDecision, bool) {
 	result := p.Decide(domain, metadata)
-	return sbdns.AdblockDecision{Blocked: result.Blocked, Reason: result.Reason}, result.Evaluated
+	return sbdns.AdblockDecision{Blocked: result.Blocked, Reason: p.logReason(result, metadata, "dns")}, result.Evaluated
 }
 
 func (p *RoutingPolicy) CheckDomain(domain string) sbdns.AdblockDecision {
@@ -222,4 +230,64 @@ func (p *RoutingPolicy) CNAMEEnabled() bool { return p.engine.CNAMEEnabled() }
 
 func (p *RoutingPolicy) CheckCNAME(original, target string) sbdns.AdblockDecision {
 	return p.engine.CheckCNAME(original, target)
+}
+
+// CheckCNAMEWithMetadata applies a temporary exception to the original name only.
+func (p *RoutingPolicy) CheckCNAMEWithMetadata(original, target string, metadata *adapter.InboundContext) sbdns.AdblockDecision {
+	if !p.CNAMEEnabled() {
+		return sbdns.AdblockDecision{}
+	}
+	snapshot := p.engine.rules.Load()
+	if snapshot.blocker.IsBlocked(original).ExplicitAllow {
+		return sbdns.AdblockDecision{}
+	}
+	block := snapshot.blocker.IsBlocked(target)
+	if !block.Blocked {
+		return sbdns.AdblockDecision{}
+	}
+	scope := p.Decide(original, metadata)
+	scope.Evaluated, scope.Blocked, scope.Reason = true, true, block.BlockedBy
+	scope.matchedRule, scope.generation = block.MatchedRule, snapshot.generation
+	if block.BlockedBy == "ad" && p.temporary.allows(original, metadata) {
+		scope.Blocked, scope.Reason = false, "temporary_allow"
+	}
+	return sbdns.AdblockDecision{Blocked: scope.Blocked, Reason: p.logReason(scope, metadata, "dns")}
+}
+
+type decisionLogDetails struct {
+	Reason        string `json:"reason,omitempty"`
+	Stage         string `json:"stage"`
+	Package       string `json:"package,omitempty"`
+	Rule          string `json:"rule,omitempty"`
+	Generation    string `json:"generation,omitempty"`
+	RoutePolicy   string `json:"route_policy,omitempty"`
+	RoutePolicyID string `json:"route_policy_id,omitempty"`
+	Outbound      string `json:"outbound,omitempty"`
+}
+
+func (e *Engine) SetDetailedLogging(enabled bool) {
+	e.detailedLogging.Store(enabled)
+}
+
+func (p *RoutingPolicy) logReason(decision RoutingDecision, metadata *adapter.InboundContext, stage string) string {
+	if !p.engine.detailedLogging.Load() || !decision.Evaluated {
+		return decision.Reason
+	}
+	details := decisionLogDetails{
+		Reason: decision.Reason, Stage: stage, Rule: decision.matchedRule,
+		Generation: decision.generation, RoutePolicy: decision.RuleName, RoutePolicyID: decision.RuleID,
+	}
+	if metadata != nil {
+		if metadata.ProcessInfo != nil && len(metadata.ProcessInfo.PackageNames) == 1 {
+			details.Package = metadata.ProcessInfo.PackageNames[0]
+		}
+		if stage != "dns" && len(metadata.OutboundChain) > 0 {
+			details.Outbound = metadata.OutboundChain[0].Tag()
+		}
+	}
+	data, err := json.Marshal(details)
+	if err != nil {
+		return decision.Reason
+	}
+	return "detail:" + string(data)
 }

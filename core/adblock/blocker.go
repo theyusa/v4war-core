@@ -115,6 +115,7 @@ type Blocker struct {
 type BlockResult struct {
 	Blocked       bool
 	ExplicitAllow bool
+	MatchedRule   string
 	BlockedBy     string // "ad", "security", "custom", or ""
 }
 
@@ -341,29 +342,29 @@ func (b *Blocker) IsBlocked(domain string) BlockResult {
 	defer b.mu.RUnlock()
 
 	// Priority 1: Custom allow rules
-	if checkDomainAndParents(domain, b.customAllowDomains) || matchesWildcard(domain, b.wildcardAllows) {
-		return BlockResult{ExplicitAllow: true}
+	if match := mapOrWildcardMatch(domain, b.customAllowDomains, b.wildcardAllows); match != "" {
+		return BlockResult{ExplicitAllow: true, MatchedRule: match}
 	}
 
 	// Priority 2: Custom block rules
-	if checkDomainAndParents(domain, b.customBlockDomains) || matchesWildcard(domain, b.wildcardBlocks) {
-		return BlockResult{Blocked: true, BlockedBy: "custom"}
+	if match := mapOrWildcardMatch(domain, b.customBlockDomains, b.wildcardBlocks); match != "" {
+		return BlockResult{Blocked: true, BlockedBy: "custom", MatchedRule: match}
 	}
 
 	// Priority 3: Whitelist
-	if checkDomainAndParents(domain, b.whitelistedDomains) || matchesWildcard(domain, b.wildcardWhitelist) {
-		return BlockResult{ExplicitAllow: true}
+	if match := mapOrWildcardMatch(domain, b.whitelistedDomains, b.wildcardWhitelist); match != "" {
+		return BlockResult{ExplicitAllow: true, MatchedRule: match}
 	}
 
 	// Priority 4: Security domains (malware/phishing)
 	if len(b.securityScopedOnly) == 0 {
-		if checkCompactDomainAndParents(domain, b.securityDomains) {
-			return BlockResult{Blocked: true, BlockedBy: "security"}
+		if match := matchedParent(domain, b.securityDomains.contains); match != "" {
+			return BlockResult{Blocked: true, BlockedBy: "security", MatchedRule: match}
 		}
 	} else {
 		for candidate := domain; ; {
 			if _, scopedOnly := b.securityScopedOnly[candidate]; !scopedOnly && b.securityDomains.contains(candidate) {
-				return BlockResult{Blocked: true, BlockedBy: "security"}
+				return BlockResult{Blocked: true, BlockedBy: "security", MatchedRule: candidate}
 			}
 			_, parent, found := strings.Cut(candidate, ".")
 			if !found {
@@ -376,25 +377,28 @@ func (b *Blocker) IsBlocked(domain string) BlockResult {
 		if checkDomainAndParents(domain, scope.importantAllows) {
 			continue
 		}
-		if checkCompactDomainAndParents(domain, scope.importantBlocks) ||
-			(!checkDomainAndParents(domain, scope.allows) && checkCompactDomainAndParents(domain, scope.blocks)) {
-			return BlockResult{Blocked: true, BlockedBy: "security"}
+		match := matchedParent(domain, scope.importantBlocks.contains)
+		if match == "" && !checkDomainAndParents(domain, scope.allows) {
+			match = matchedParent(domain, scope.blocks.contains)
+		}
+		if match != "" {
+			return BlockResult{Blocked: true, BlockedBy: "security", MatchedRule: match}
 		}
 	}
 
 	if checkDomainAndParents(domain, b.curatedExceptions) || checkDomainAndParents(domain, b.importantAllows) {
 		return BlockResult{Blocked: false}
 	}
-	if checkDomainAndParents(domain, b.importantBlocks) {
-		return BlockResult{Blocked: true, BlockedBy: "ad"}
+	if match := matchedParent(domain, func(name string) bool { _, ok := b.importantBlocks[name]; return ok }); match != "" {
+		return BlockResult{Blocked: true, BlockedBy: "ad", MatchedRule: match}
 	}
 	if checkDomainAndParents(domain, b.listExceptions) {
 		return BlockResult{Blocked: false}
 	}
 
 	// Priority 5: Ad domains
-	if checkCompactDomainAndParents(domain, b.adDomains) {
-		return BlockResult{Blocked: true, BlockedBy: "ad"}
+	if match := matchedParent(domain, b.adDomains.contains); match != "" {
+		return BlockResult{Blocked: true, BlockedBy: "ad", MatchedRule: match}
 	}
 
 	return BlockResult{Blocked: false}
@@ -574,4 +578,29 @@ func matchesWildcard(domain string, patterns []string) bool {
 		}
 	}
 	return false
+}
+
+func matchedParent(domain string, contains func(string) bool) string {
+	for {
+		if contains(domain) {
+			return domain
+		}
+		_, parent, found := strings.Cut(domain, ".")
+		if !found {
+			return ""
+		}
+		domain = parent
+	}
+}
+
+func mapOrWildcardMatch(domain string, entries map[string]struct{}, patterns []string) string {
+	if match := matchedParent(domain, func(name string) bool { _, ok := entries[name]; return ok }); match != "" {
+		return match
+	}
+	for _, suffix := range patterns {
+		if strings.HasSuffix(domain, "."+suffix) {
+			return "*." + suffix
+		}
+	}
+	return ""
 }

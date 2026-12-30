@@ -163,11 +163,11 @@ func NewInstance(platform PlatformInterface, options *StartOptions) (*Instance, 
 	wrapper := newPlatformInterfaceWrapper(platform)
 	ctx := newBoxContext(platform, wrapper)
 	var routingPolicy *adblock.RoutingPolicy
-	if options.AdblockRoutingPolicy != "" {
-		if !adblockRoutingSupported {
-			xrayStack.Close()
-			return nil, E.New("this core does not support routing adblock")
-		}
+	if options.AdblockRoutingPolicy != "" && !adblockRoutingSupported {
+		xrayStack.Close()
+		return nil, E.New("this core does not support routing adblock")
+	}
+	if adblockRoutingSupported {
 		routingPolicy, err = adblock.NewRoutingPolicy(adblock.Default(), options.AdblockRoutingPolicy)
 		if err != nil {
 			xrayStack.Close()

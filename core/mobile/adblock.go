@@ -3,6 +3,7 @@ package mobile
 import (
 	"V4WarLiteCore/adblock"
 	"encoding/json"
+	"errors"
 	"github.com/sagernet/sing-box/adapter"
 )
 
@@ -14,7 +15,7 @@ type AdBlockLogCallback interface {
 // AdblockPolicyVersion reports support for the current compiled rule representation.
 func AdblockPolicyVersion() int {
 	if adblockRoutingSupported {
-		return 6
+		return 7
 	}
 	return 4
 }
@@ -106,4 +107,36 @@ func previewMetadata(domain, packageName, inbound string) *adapter.InboundContex
 		metadata.ProcessInfo = &adapter.ConnectionOwner{PackageNames: []string{packageName}}
 	}
 	return metadata
+}
+
+// AdblockSetDetailedLogging controls generation of contextual log fields.
+func AdblockSetDetailedLogging(enabled bool) { adblock.Default().SetDetailedLogging(enabled) }
+
+// AdblockTemporaryAllow is bound to this instance, so a new VPN session starts empty.
+func (i *Instance) AdblockTemporaryAllow(input string) (string, error) {
+	if !i.running() || i.adblockRoutingPolicy == nil {
+		return "", errors.New("no active AdBlock session")
+	}
+	var request struct {
+		Action  string `json:"action"`
+		Domain  string `json:"domain"`
+		Package string `json:"package"`
+		Seconds int64  `json:"seconds"`
+	}
+	if err := json.Unmarshal([]byte(input), &request); err != nil {
+		return "", err
+	}
+	switch request.Action {
+	case "add":
+		if err := i.adblockRoutingPolicy.AddTemporaryAllow(request.Domain, request.Package, request.Seconds); err != nil {
+			return "", err
+		}
+	case "revoke":
+		i.adblockRoutingPolicy.RevokeTemporaryAllow(request.Domain, request.Package)
+	case "list":
+	default:
+		return "", errors.New("unknown temporary allow action")
+	}
+	result, err := json.Marshal(i.adblockRoutingPolicy.TemporaryAllows())
+	return string(result), err
 }

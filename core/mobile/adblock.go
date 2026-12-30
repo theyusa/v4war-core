@@ -7,6 +7,9 @@ type AdBlockLogCallback interface {
 	OnDnsQuery(domain string, blocked bool, reason string, timestampMs int64)
 }
 
+// AdblockPolicyVersion reports support for the current compiled rule representation.
+func AdblockPolicyVersion() int { return 4 }
+
 // AdblockSetEnabled enables or disables in-process DNS adblocking without restarting VPN.
 func AdblockSetEnabled(enabled bool) {
 	adblock.Default().SetEnabled(enabled)

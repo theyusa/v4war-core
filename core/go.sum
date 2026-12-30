@@ -347,10 +347,10 @@ github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWD
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/tailscale/go-winio v0.0.0-20231025203758-c4f33415bf55 h1:Gzfnfk2TWrk8Jj4P4c1a3CtQyMaTVCznlkLZI++hok4=
 github.com/tailscale/go-winio v0.0.0-20231025203758-c4f33415bf55/go.mod h1:4k4QO+dQ3R5FofL+SanAUZe+/QfeK0+OIuwDIRu2vSg=
-github.com/theyusa/v4war-sing-box v1.14.9-0.20261229005954-b49763417f5a h1:wjmphBF9FUmEqwy2EFNrZOZ3c+dGN2SXxslqvIBj55M=
-github.com/theyusa/v4war-sing-box v1.14.9-0.20261229005954-b49763417f5a/go.mod h1:DwynC9pcy5843ZxzeUQJBhRwS7ihS26Q8h9qoqzX8X0=
-github.com/theyusa/v4war-xray-core v0.0.0-20261229005954-51493b41dc0e h1:UL2aeARlGzyaxdBUTPoH91t4t4lWr0MUnMtLSN6gNlQ=
-github.com/theyusa/v4war-xray-core v0.0.0-20261229005954-51493b41dc0e/go.mod h1:qOpfp0I7DlfhmEHyiv0OV+6jbalzb41EFGegv0UfzBE=
+github.com/theyusa/v4war-sing-box v1.15.0-lx.1-rc.14.0.20261230004433-761f5dc9cb86 h1:jAGANAmr61GjoVBLZ8EdQ4HzEBgVVTaTa+VRFmjVQLE=
+github.com/theyusa/v4war-sing-box v1.15.0-lx.1-rc.14.0.20261230004433-761f5dc9cb86/go.mod h1:DwynC9pcy5843ZxzeUQJBhRwS7ihS26Q8h9qoqzX8X0=
+github.com/theyusa/v4war-xray-core v0.0.0-20261230004307-08ee44ead1a8 h1:wfNT32XTtjudVhS1k5WmarBtoRfNgP8HPySxM6tuTRc=
+github.com/theyusa/v4war-xray-core v0.0.0-20261230004307-08ee44ead1a8/go.mod h1:qOpfp0I7DlfhmEHyiv0OV+6jbalzb41EFGegv0UfzBE=
 github.com/throneproj/sing-openconnect v0.1.1-0.20261228120428-967ad175e339 h1:cDBSg9KH0Ba96a2qEKiLkvSP4zM+4yf7s9GP9GA2H5s=
 github.com/throneproj/sing-openconnect v0.1.1-0.20261228120428-967ad175e339/go.mod h1:ReTIMbOo8OZs50vtemGpY/nh0K/77YAoHJVqHWC9Fbc=
 github.com/tinylib/msgp v1.6.3 h1:bCSxiTz386UTgyT1i0MSCvdbWjVW+8sG3PjkGsZQt4s=

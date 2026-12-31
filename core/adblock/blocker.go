@@ -50,23 +50,30 @@ func buildCompactDomainSet(raw []byte, spans []domainSpan) *compactDomainSet {
 	if len(spans) == 0 {
 		return &compactDomainSet{}
 	}
-	sort.Slice(spans, func(i, j int) bool {
+	less := func(i, j int) bool {
 		return bytes.Compare(raw[spans[i].start:spans[i].end], raw[spans[j].start:spans[j].end]) < 0
-	})
-	arena := make([]byte, 0, len(raw))
-	offsets := make([]uint32, 0, len(spans)+1)
-	offsets = append(offsets, 0)
+	}
+	sorted := sort.SliceIsSorted(spans, less)
+	// Kotlin's compiler emits lexically sorted domains. Keep their arena in
+	// place: spans are appended in file order and duplicate removal only moves
+	// bytes toward the beginning. Unsorted inputs still take the general path.
+	if !sorted {
+		sort.Slice(spans, less)
+	}
+	arena := raw[:0]
+	if !sorted {
+		arena = make([]byte, 0, len(raw))
+	}
+	offsets := make([]uint32, 1, len(spans)+1)
 	var prev []byte
-	hasPrev := false
 	for _, sp := range spans {
 		cur := raw[sp.start:sp.end]
-		if hasPrev && bytes.Equal(cur, prev) {
+		if prev != nil && bytes.Equal(cur, prev) {
 			continue
 		}
 		arena = append(arena, cur...)
 		offsets = append(offsets, uint32(len(arena)))
 		prev = arena[offsets[len(offsets)-2]:offsets[len(offsets)-1]]
-		hasPrev = true
 	}
 	return &compactDomainSet{data: arena, offsets: offsets}
 }
@@ -358,7 +365,7 @@ func (b *Blocker) IsBlocked(domain string) BlockResult {
 
 	// Priority 4: Security domains (malware/phishing)
 	if len(b.securityScopedOnly) == 0 {
-		if match := matchedParent(domain, b.securityDomains.contains); match != "" {
+		if match := compactParentMatch(domain, b.securityDomains); match != "" {
 			return BlockResult{Blocked: true, BlockedBy: "security", MatchedRule: match}
 		}
 	} else {
@@ -377,9 +384,9 @@ func (b *Blocker) IsBlocked(domain string) BlockResult {
 		if checkDomainAndParents(domain, scope.importantAllows) {
 			continue
 		}
-		match := matchedParent(domain, scope.importantBlocks.contains)
+		match := compactParentMatch(domain, scope.importantBlocks)
 		if match == "" && !checkDomainAndParents(domain, scope.allows) {
-			match = matchedParent(domain, scope.blocks.contains)
+			match = compactParentMatch(domain, scope.blocks)
 		}
 		if match != "" {
 			return BlockResult{Blocked: true, BlockedBy: "security", MatchedRule: match}
@@ -389,15 +396,17 @@ func (b *Blocker) IsBlocked(domain string) BlockResult {
 	if checkDomainAndParents(domain, b.curatedExceptions) || checkDomainAndParents(domain, b.importantAllows) {
 		return BlockResult{Blocked: false}
 	}
-	if match := matchedParent(domain, func(name string) bool { _, ok := b.importantBlocks[name]; return ok }); match != "" {
-		return BlockResult{Blocked: true, BlockedBy: "ad", MatchedRule: match}
+	if len(b.importantBlocks) > 0 {
+		if match := matchedParent(domain, func(name string) bool { _, ok := b.importantBlocks[name]; return ok }); match != "" {
+			return BlockResult{Blocked: true, BlockedBy: "ad", MatchedRule: match}
+		}
 	}
 	if checkDomainAndParents(domain, b.listExceptions) {
 		return BlockResult{Blocked: false}
 	}
 
 	// Priority 5: Ad domains
-	if match := matchedParent(domain, b.adDomains.contains); match != "" {
+	if match := compactParentMatch(domain, b.adDomains); match != "" {
 		return BlockResult{Blocked: true, BlockedBy: "ad", MatchedRule: match}
 	}
 
@@ -594,8 +603,10 @@ func matchedParent(domain string, contains func(string) bool) string {
 }
 
 func mapOrWildcardMatch(domain string, entries map[string]struct{}, patterns []string) string {
-	if match := matchedParent(domain, func(name string) bool { _, ok := entries[name]; return ok }); match != "" {
-		return match
+	if len(entries) > 0 {
+		if match := matchedParent(domain, func(name string) bool { _, ok := entries[name]; return ok }); match != "" {
+			return match
+		}
 	}
 	for _, suffix := range patterns {
 		if strings.HasSuffix(domain, "."+suffix) {
@@ -603,4 +614,11 @@ func mapOrWildcardMatch(domain string, entries map[string]struct{}, patterns []s
 		}
 	}
 	return ""
+}
+
+func compactParentMatch(domain string, set *compactDomainSet) string {
+	if set.len() == 0 {
+		return ""
+	}
+	return matchedParent(domain, set.contains)
 }

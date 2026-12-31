@@ -170,19 +170,25 @@ func (p *RoutingPolicy) Decide(domain string, metadata *adapter.InboundContext) 
 		result.Mode = "unknown_domain"
 		return result
 	}
-	if metadata == nil {
-		metadata = &adapter.InboundContext{}
-	}
-	if metadata.ProcessInfo != nil && p.engine.IsPackageBypassed(metadata.ProcessInfo.PackageNames) {
+	if metadata != nil && metadata.ProcessInfo != nil && p.engine.IsPackageBypassed(metadata.ProcessInfo.PackageNames) {
 		result.Mode = "app_exempt"
 		return result
 	}
-	copyMetadata := *metadata
-	copyMetadata.Domain = strings.TrimSuffix(strings.ToLower(domain), ".")
+	normalized := strings.TrimSuffix(strings.ToLower(domain), ".")
+	// Most DNS queries already carry the normalized question name. Avoid
+	// escaping a large InboundContext copy for each lookup.
+	matchMetadata := metadata
+	if len(p.rules) > 0 && metadata == nil {
+		matchMetadata = &adapter.InboundContext{Domain: normalized}
+	} else if len(p.rules) > 0 && metadata.Domain != normalized {
+		copyMetadata := *metadata
+		copyMetadata.Domain = normalized
+		matchMetadata = &copyMetadata
+	}
 	enabled := !p.selectedOnly
 	result.Mode = "default"
 	for _, r := range p.rules {
-		if !r.matches(&copyMetadata) {
+		if !r.matches(matchMetadata) {
 			continue
 		}
 		result.RuleID, result.RuleName, result.Mode = r.config.ID, r.config.Name, r.config.Mode
@@ -198,10 +204,10 @@ func (p *RoutingPolicy) Decide(domain string, metadata *adapter.InboundContext) 
 		return result
 	}
 	snapshot := p.engine.rules.Load()
-	decision := snapshot.blocker.IsBlocked(copyMetadata.Domain)
+	decision := snapshot.blocker.IsBlocked(normalized)
 	result.Evaluated, result.Blocked, result.Reason = true, decision.Blocked, decision.BlockedBy
 	result.matchedRule, result.generation = decision.MatchedRule, snapshot.generation
-	if result.Blocked && result.Reason == "ad" && p.temporary.allows(copyMetadata.Domain, &copyMetadata) {
+	if result.Blocked && result.Reason == "ad" && p.temporary.allows(normalized, metadata) {
 		result.Blocked, result.Reason = false, "temporary_allow"
 	}
 	return result
@@ -246,7 +252,10 @@ func (p *RoutingPolicy) CheckCNAMEWithMetadata(original, target string, metadata
 		return sbdns.AdblockDecision{}
 	}
 	scope := p.Decide(original, metadata)
-	scope.Evaluated, scope.Blocked, scope.Reason = true, true, block.BlockedBy
+	if !scope.Evaluated {
+		return sbdns.AdblockDecision{}
+	}
+	scope.Blocked, scope.Reason = true, block.BlockedBy
 	scope.matchedRule, scope.generation = block.MatchedRule, snapshot.generation
 	if block.BlockedBy == "ad" && p.temporary.allows(original, metadata) {
 		scope.Blocked, scope.Reason = false, "temporary_allow"

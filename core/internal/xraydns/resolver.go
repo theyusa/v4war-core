@@ -11,8 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"V4WarLiteCore/adblock"
-
 	"github.com/sagernet/sing-box/adapter"
 	C "github.com/sagernet/sing-box/constant"
 	E "github.com/sagernet/sing/common/exceptions"
@@ -61,11 +59,8 @@ func (r *resolver) LookupIP(domain string, option dnsfeature.IPOption) ([]net.IP
 		return nil, 0, E.New("v4war-dns: sing-box DNS router is not registered")
 	}
 	transport := r.directTransport(ctx)
-	if transport == nil {
-		if blocked, reason := adblock.Default().CheckAndRecord(domain); blocked {
-			return nil, 0, E.New("v4war-dns: blocked by adblock: ", reason)
-		}
-	}
+	// The router evaluates an unpinned DNS query with the instance's policy.
+	// A pinned outbound bootstrap lookup retains the router's existing bypass.
 	addresses, err := router.Lookup(ctx, domain, adapter.DNSQueryOptions{
 		Transport: transport,
 		Strategy:  strategyFor(option),

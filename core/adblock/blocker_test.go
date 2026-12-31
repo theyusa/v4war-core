@@ -280,3 +280,28 @@ func TestSecurityExceptionsAreScoped(t *testing.T) {
 		t.Fatal("other subdomain unexpectedly allowed")
 	}
 }
+
+func TestCompactSortedAndUnsortedDuplicates(t *testing.T) {
+	for _, data := range []string{
+		"a.example.org\na.example.org\nfoo.example.org\nz.example.org\n",
+		"z.example.org\nfoo.example.org\na.example.org\na.example.org\n",
+	} {
+		p := filepath.Join(t.TempDir(), "domains.txt")
+		if err := os.WriteFile(p, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		b := NewBlocker()
+		count, err := b.LoadDomainsFromFile(p)
+		if err != nil || count != 3 {
+			t.Fatalf("count=%d err=%v", count, err)
+		}
+		for _, name := range []string{"a.example.org", "foo.example.org", "z.example.org"} {
+			if got := b.IsBlocked("sub." + name); !got.Blocked || got.MatchedRule != name {
+				t.Fatalf("match %s: %+v", name, got)
+			}
+		}
+		if b.IsBlocked("not.example.org").Blocked {
+			t.Fatal("unexpected match")
+		}
+	}
+}

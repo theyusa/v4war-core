@@ -107,9 +107,9 @@ type Instance struct {
 	resetNetworkKey string
 
 	stateAccess     sync.Mutex
+	startRequested  bool
 	started         bool
 	closed          bool
-	counted         bool
 	localDNSFailure *LocalDNSFailure
 
 	statusAccess      sync.Mutex
@@ -117,6 +117,7 @@ type Instance struct {
 	lastUplinkTotal   int64
 	lastDownlinkTotal int64
 
+	historyAccounting     bool
 	outboundTrafficAccess sync.Mutex
 	outboundTraffic       map[string]pendingTraffic
 	seenConnTraffic       map[uuid.UUID]pendingTraffic
@@ -235,6 +236,7 @@ func NewInstance(platform PlatformInterface, options *StartOptions) (*Instance, 
 		adblockRoutingPolicy: routingPolicy,
 		ruleSetTags:          ruleSetTags,
 	}
+	instance.setupHistory()
 	instance.watchDefaultInterface(boxInstance.Network().InterfaceMonitor())
 	return instance, nil
 }
@@ -297,18 +299,22 @@ func (i *Instance) updateInterfaceIdentityGeneration(defaultInterface *control.I
 }
 
 func (i *Instance) Start() error {
+	return i.startBox(func() error { return i.handle.Start() })
+}
+
+func (i *Instance) startBox(start func() error) error {
 	i.stateAccess.Lock()
 	if i.closed {
 		i.stateAccess.Unlock()
 		return E.New("instance closed")
 	}
-	if i.started {
+	if i.startRequested {
 		i.stateAccess.Unlock()
 		return E.New("instance already started")
 	}
-	i.started = true
+	i.startRequested = true
 	i.stateAccess.Unlock()
-	if err := i.handle.Start(); err != nil {
+	if err := start(); err != nil {
 		var dnsErr *localDNSError
 		if errors.As(err, &dnsErr) {
 			i.stateAccess.Lock()
@@ -319,15 +325,16 @@ func (i *Instance) Start() error {
 		return E.Cause(err, "start service")
 	}
 	i.stateAccess.Lock()
-	if !i.closed {
-		i.counted = true
-		runningInstances.Add(1)
-		activeInstance.Store(i)
+	defer i.stateAccess.Unlock()
+	if i.closed {
+		return E.New("instance closed during startup")
 	}
-	i.stateAccess.Unlock()
-	i.resetAccess.Lock()
+	// Publish only after the initial network snapshot is ready. Otherwise a
+	// reset can race startup and mistake a same-network wake for a switch.
 	i.resetNetworkKey = defaultNetworkKey(i.handle.Network())
-	i.resetAccess.Unlock()
+	i.started = true
+	runningInstances.Add(1)
+	activeInstance.Store(i)
 	return nil
 }
 
@@ -351,8 +358,8 @@ func (i *Instance) Close() error {
 		return nil
 	}
 	i.closed = true
-	if i.counted {
-		i.counted = false
+	if i.started {
+		i.started = false
 		runningInstances.Add(-1)
 	}
 	activeInstance.CompareAndSwap(i, nil)

@@ -315,10 +315,15 @@ func (g *Gate) handle(conn net.Conn, index int) {
 // Half-closes dst on EOF; closing both ends on the first EOF would truncate a download whose request body ended early.
 func relay(dst, src net.Conn, done chan<- struct{}) {
 	defer func() { done <- struct{}{} }()
-	_, _ = io.Copy(dst, src)
-	if closer, ok := dst.(interface{ CloseWrite() error }); ok {
-		_ = closer.CloseWrite()
+	if _, err := io.Copy(dst, src); err == nil {
+		if closer, ok := dst.(interface{ CloseWrite() error }); ok && closer.CloseWrite() == nil {
+			return
+		}
 	}
+	// A failed copy or half-close cannot reliably signal EOF. Wake the
+	// reverse relay, which may otherwise wait on a silent peer indefinitely.
+	_ = src.Close()
+	_ = dst.Close()
 }
 
 // Logs a failure once per start, not once per connection it drops.

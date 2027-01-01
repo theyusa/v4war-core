@@ -11,7 +11,7 @@ require (
 	github.com/sagernet/gomobile v0.1.13
 	github.com/sagernet/netlink v0.0.0-20261125120807-b006b90aa077
 	github.com/sagernet/quic-go v0.66.0-sing-box-mod.1.0.20261130042949-65dfae751cb1
-	github.com/sagernet/sing v0.9.7-0.20261221092956-36ef201ba833
+	github.com/sagernet/sing v0.9.7-0.20261230095702-6616830d5bce
 	github.com/sagernet/sing-box v1.15.0-beta.4
 	github.com/sagernet/sing-tun v0.9.7-0.20261222125858-302c4921e72c
 	github.com/stretchr/testify v1.12.1
@@ -138,7 +138,7 @@ require (
 	github.com/sagernet/sing-mux v0.3.10-0.20261223024355-29cb9368ad34 // indirect
 	github.com/sagernet/sing-netbird v0.0.0-20261224114524-a860c75bc845 // indirect
 	github.com/sagernet/sing-openconnect v0.1.1-0.20261220134724-1a09e4663452 // indirect
-	github.com/sagernet/sing-openvpn v0.1.1-0.20261217042010-ab47cee6201b // indirect
+	github.com/sagernet/sing-openvpn v0.1.1-0.20261230132037-4465ea607577 // indirect
 	github.com/sagernet/sing-quic v0.7.2-0.20261223024356-8f876198ea59 // indirect
 	github.com/sagernet/sing-shadowsocks v0.2.9-0.20261222105445-c2a6315dad87 // indirect
 	github.com/sagernet/sing-shadowsocks2 v0.2.2-0.20261222105445-5a07ac6276e6 // indirect
@@ -187,9 +187,9 @@ require (
 	zombiezen.com/go/capnproto2 v2.18.2+incompatible // indirect
 )
 
-replace github.com/xtls/xray-core => github.com/theyusa/v4war-xray-core v0.0.0-20261230010224-3f86507c52cc
+replace github.com/xtls/xray-core => github.com/theyusa/v4war-xray-core v0.0.0-20270101193719-af7d8fa38a18
 
-replace github.com/sagernet/sing-box => github.com/theyusa/v4war-sing-box v1.15.0-lx.1-rc.14.0.20261231231508-a5f1ff24ac10
+replace github.com/sagernet/sing-box => github.com/theyusa/v4war-sing-box v1.15.0-lx.1-rc.14.0.20270101193716-4b09e19e2402
 
 replace github.com/sagernet/sing-tun => github.com/Leadaxe/sing-tun-lx v0.0.0-20261226073539-0e4e31517b75
 

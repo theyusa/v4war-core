@@ -41,10 +41,10 @@ func BatchIPTest(ctx context.Context, i Box, outboundTags []string, maxConcurren
 			if err := awaitTunnels(ctx, i, tag); err != nil {
 				return &IPTestResult{Tag: tag, Error: err}
 			}
-			client, closeClient := outboundHTTPClient(ctx, i, tag, outbound)
-			defer closeClient()
 			first, regular := requestTimeouts(i, tag, cold, timeout)
-			info, err := ipTest(ctx, client, chain, first, regular)
+			info, err := ipTest(ctx, func(attempt context.Context) (*http.Client, func()) {
+				return outboundHTTPClient(attempt, i, tag, outbound)
+			}, chain, first, regular)
 			return &IPTestResult{Result: info, Tag: tag, Error: err}
 		},
 		fail: func(tag string, err error) *IPTestResult {
@@ -56,16 +56,34 @@ func BatchIPTest(ctx context.Context, i Box, outboundTags []string, maxConcurren
 	return results
 }
 
-// The next provider is only worth asking when this one answered: no answer at all means the exit
-// itself is down, and every other provider would time out the same way.
-func ipTest(ctx context.Context, client *http.Client, chain []ipLookupProvider, firstTimeout, timeout time.Duration) (IPInfo, error) {
+type lookupClient func(context.Context) (*http.Client, func())
+
+// A silent provider does not prove the tunnel is down. Share the original
+// deadline across automatic lookups, including one additional transport attempt.
+func ipTest(ctx context.Context, open lookupClient, chain []ipLookupProvider, firstTimeout, timeout time.Duration) (IPInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, firstTimeout)
+	defer cancel()
 	var lastErr error
+	transportFailed := false
 	for idx, provider := range chain {
+		if err := ctx.Err(); err != nil {
+			if lastErr != nil && errors.Is(err, context.DeadlineExceeded) {
+				break
+			}
+			return IPInfo{}, err
+		}
 		attemptTimeout := timeout
 		if idx == 0 {
 			attemptTimeout = firstTimeout
+			if len(chain) > 1 {
+				// Preserve the tunnel startup allowance on the first dial.
+				attemptTimeout -= min(firstTimeout/3, timeout/3, 3*time.Second)
+			}
 		}
-		info, answered, err := provider.lookup(ctx, client, attemptTimeout)
+		info, answered, err := provider.lookup(ctx, open, attemptTimeout)
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return IPInfo{}, ctx.Err()
+		}
 		if err == nil {
 			return info, nil
 		}
@@ -73,8 +91,11 @@ func ipTest(ctx context.Context, client *http.Client, chain []ipLookupProvider, 
 		if len(chain) > 1 {
 			lastErr = fmt.Errorf("%s: %w", provider.id, err)
 		}
-		if !answered || ctx.Err() != nil {
-			break
+		if !answered {
+			if transportFailed {
+				break
+			}
+			transportFailed = true
 		}
 	}
 	return IPInfo{}, lastErr
@@ -97,8 +118,9 @@ var ipLookupProviders = []ipLookupProvider{
 	{"cloudflare", "https://www.cloudflare.com/cdn-cgi/trace", parseCloudflareTrace},
 }
 
-// Same order as the GUI's automatic exit lookup.
-var ipLookupAuto = []string{"ip2location", "ip-api", "ipwho", "ipinfo", "cloudflare"}
+// Never downgrade a failed HTTPS connection to cleartext in automatic mode.
+// The HTTP-only ip-api provider remains available by explicit selection.
+var ipLookupAuto = []string{"ip2location", "ipwho", "ipinfo", "cloudflare"}
 
 func ipLookupChain(provider string) []ipLookupProvider {
 	find := func(id string) (ipLookupProvider, bool) {
@@ -120,9 +142,13 @@ func ipLookupChain(provider string) []ipLookupProvider {
 	return chain
 }
 
-func (p ipLookupProvider) lookup(ctx context.Context, client *http.Client, timeout time.Duration) (IPInfo, bool, error) {
+func (p ipLookupProvider) lookup(ctx context.Context, open lookupClient, timeout time.Duration) (IPInfo, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	// The transport may continue a dial after Do returns. Stop that provider's
+	// tunnel DNS and sockets before starting the next lookup on this outbound.
+	client, closeClient := open(ctx)
+	defer closeClient()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.url, nil)
 	if err != nil {
 		return IPInfo{}, false, err
@@ -140,14 +166,11 @@ func (p ipLookupProvider) lookup(ctx context.Context, client *http.Client, timeo
 	ip, country, parseErr := p.parse(body)
 	addr, addrErr := netip.ParseAddr(strings.TrimSpace(ip))
 	switch {
-	case parseErr != nil && resp.StatusCode != http.StatusOK:
-		return IPInfo{}, true, fmt.Errorf("HTTP %d: %w", resp.StatusCode, parseErr)
+	case resp.StatusCode != http.StatusOK:
+		return IPInfo{}, true, fmt.Errorf("HTTP %d", resp.StatusCode)
 	case parseErr != nil:
 		return IPInfo{}, true, parseErr
 	case addrErr != nil:
-		if resp.StatusCode != http.StatusOK {
-			return IPInfo{}, true, fmt.Errorf("HTTP %d", resp.StatusCode)
-		}
 		return IPInfo{}, true, errors.New("no IP in the answer")
 	}
 	return IPInfo{IP: addr.Unmap().String(), CountryCode: servicecheck.NormalizeRegion(country)}, true, nil

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/netip"
 	"os"
+	"sync"
 
 	"V4WarLiteCore/internal/xray"
 
@@ -25,6 +26,16 @@ import (
 	"github.com/sagernet/sing/service/filemanager"
 )
 
+// The CLI reporter calls os.Exit on impending deprecations. Android must
+// keep the service alive to deliver warnings and normal configuration errors.
+type mobileDeprecations struct{ seen sync.Map }
+
+func (d *mobileDeprecations) ReportDeprecated(note deprecated.Note) {
+	if _, loaded := d.seen.LoadOrStore(note.Name, true); !loaded {
+		pump.push(LogLevelWarn, "[deprecated] "+note.MessageWithLink())
+	}
+}
+
 // Fresh per box, like boxmain.newBoxContext: boxes sharing one service registry overwrite each
 // other's managers. The platform `local` DNS transport is installed through the registry so the
 // fork's root box.New reaches it for its implicit fallback transport too, as libbox does.
@@ -43,7 +54,7 @@ func newBoxContext(platform PlatformInterface, platformInterface adapter.Platfor
 	inbounds := include.InboundRegistry()
 	registerRootTProxy(inbounds, platform)
 	ctx = box.Context(ctx, inbounds, include.OutboundRegistry(), include.EndpointRegistry(), dnsRegistry, include.ServiceRegistry(), include.CertificateProviderRegistry())
-	ctx = service.ContextWith[deprecated.Manager](ctx, deprecated.NewStderrManager(log.StdLogger()))
+	ctx = service.ContextWith[deprecated.Manager](ctx, &mobileDeprecations{})
 	if platformInterface != nil {
 		ctx = service.ContextWith[adapter.PlatformInterface](ctx, platformInterface)
 	}

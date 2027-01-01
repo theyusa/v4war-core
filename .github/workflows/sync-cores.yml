@@ -86,6 +86,8 @@ jobs:
       - name: Check mobile compatibility with Android features
         if: steps.check.outputs.needs_update == 'true'
         working-directory: core
+        env:
+          V4WAR_REQUIRE_HISTORY: "1"
         run: |
           set -euo pipefail
           tags=$(sed -n 's/^TAGS="\(.*\)"$/\1/p' ../script/build_android.sh)

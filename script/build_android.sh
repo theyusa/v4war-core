@@ -1,10 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
-TAGS="with_lite_protocols,with_gvisor,with_quic,with_wireguard,with_awg,with_utls,with_xhttp,with_trusttunnel,with_openconnect,with_openvpn,with_tailscale,with_ikev2,with_lx_chain,with_lx_command,with_lx_idle_suspend,badlinkname,tfogo_checklinkname0"
-if [[ "${WITH_ADBLOCK_ROUTING:-0}" == 1 ]]; then
-  TAGS="$TAGS,with_adblock_routing"
-fi
+TAGS="with_lite_protocols,with_gvisor,with_quic,with_wireguard,with_awg,with_utls,with_xhttp,with_trusttunnel,with_openconnect,with_openvpn,with_tailscale,with_ikev2,with_lx_chain,with_lx_command,with_lx_idle_suspend,badlinkname,tfogo_checklinkname0,with_adblock_routing"
 TARGET="android/arm64,android/arm,android/amd64"
 DEST=${DEST:-$PWD/dist}
 

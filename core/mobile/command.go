@@ -101,7 +101,35 @@ type pendingTraffic struct {
 // and accumulates positive deltas per outbound/group/detour tag into i.outboundTraffic.
 // Caller must hold i.outboundTrafficAccess.
 func (i *Instance) syncOutboundTrafficLocked() {
-	if i.traffic == nil {
+	if i.historyAccounting {
+		for _, meta := range i.traffic.Connections() {
+			i.accountTrafficLocked(meta)
+		}
+		return
+	}
+	// Compatibility with older sing-box builds.
+	aliveIDs := make(map[uuid.UUID]struct{})
+	for _, list := range [][]*trafficcontrol.TrackerMetadata{i.traffic.Connections(), i.traffic.ClosedConnections()} {
+		for _, meta := range list {
+			if meta == nil {
+				continue
+			}
+			if _, seen := aliveIDs[meta.ID]; seen {
+				continue
+			}
+			aliveIDs[meta.ID] = struct{}{}
+			i.accountTrafficLocked(meta)
+		}
+	}
+	for id := range i.seenConnTraffic {
+		if _, alive := aliveIDs[id]; !alive {
+			delete(i.seenConnTraffic, id)
+		}
+	}
+}
+
+func (i *Instance) accountTrafficLocked(meta *trafficcontrol.TrackerMetadata) {
+	if meta == nil || meta.Upload == nil || meta.Download == nil {
 		return
 	}
 	if i.outboundTraffic == nil {
@@ -110,75 +138,56 @@ func (i *Instance) syncOutboundTrafficLocked() {
 	if i.seenConnTraffic == nil {
 		i.seenConnTraffic = make(map[uuid.UUID]pendingTraffic)
 	}
-	aliveIDs := make(map[uuid.UUID]struct{})
-	processSlice := func(conns []*trafficcontrol.TrackerMetadata) {
-		for _, meta := range conns {
-			if meta == nil || meta.Upload == nil || meta.Download == nil {
-				continue
-			}
-			if _, seenInPass := aliveIDs[meta.ID]; seenInPass {
-				continue
-			}
-			aliveIDs[meta.ID] = struct{}{}
-			up := meta.Upload.Load()
-			down := meta.Download.Load()
-			prev := i.seenConnTraffic[meta.ID]
-			dUp := up - prev.uplink
-			if dUp < 0 {
-				dUp = 0
-			}
-			dDown := down - prev.downlink
-			if dDown < 0 {
-				dDown = 0
-			}
-			i.seenConnTraffic[meta.ID] = pendingTraffic{uplink: up, downlink: down}
-			if dUp == 0 && dDown == 0 {
-				continue
-			}
-			var seenTags [8]string
-			var overflowTags map[string]struct{}
-			tagCount := 0
-			addTag := func(tag string) {
-				if tag == "" {
-					return
-				}
-				for idx := 0; idx < tagCount; idx++ {
-					if seenTags[idx] == tag {
-						return
-					}
-				}
-				if tagCount < len(seenTags) {
-					seenTags[tagCount] = tag
-					tagCount++
-				} else {
-					if overflowTags == nil {
-						overflowTags = make(map[string]struct{})
-					}
-					if _, dup := overflowTags[tag]; dup {
-						return
-					}
-					overflowTags[tag] = struct{}{}
-				}
-				pending := i.outboundTraffic[tag]
-				pending.uplink += dUp
-				pending.downlink += dDown
-				i.outboundTraffic[tag] = pending
-			}
-			addTag(meta.Outbound)
-			for _, tag := range meta.Chain {
-				addTag(tag)
-			}
-			for _, tag := range meta.Detour {
-				addTag(tag)
-			}
-		}
+	up := meta.Upload.Load()
+	down := meta.Download.Load()
+	prev := i.seenConnTraffic[meta.ID]
+	dUp := up - prev.uplink
+	if dUp < 0 {
+		dUp = 0
 	}
-	processSlice(i.traffic.Connections())
-	processSlice(i.traffic.ClosedConnections())
-	for id := range i.seenConnTraffic {
-		if _, alive := aliveIDs[id]; !alive {
-			delete(i.seenConnTraffic, id)
+	dDown := down - prev.downlink
+	if dDown < 0 {
+		dDown = 0
+	}
+	i.seenConnTraffic[meta.ID] = pendingTraffic{uplink: up, downlink: down}
+	if dUp == 0 && dDown == 0 {
+		return
+	}
+	var seenTags [8]string
+	var overflowTags map[string]struct{}
+	tagCount := 0
+	addTag := func(tag string) {
+		if tag == "" {
+			return
 		}
+		for idx := 0; idx < tagCount; idx++ {
+			if seenTags[idx] == tag {
+				return
+			}
+		}
+		if tagCount < len(seenTags) {
+			seenTags[tagCount] = tag
+			tagCount++
+		} else {
+			if overflowTags == nil {
+				overflowTags = make(map[string]struct{})
+			}
+			if _, dup := overflowTags[tag]; dup {
+				return
+			}
+			overflowTags[tag] = struct{}{}
+		}
+		pending := i.outboundTraffic[tag]
+		pending.uplink += dUp
+		pending.downlink += dDown
+		i.outboundTraffic[tag] = pending
+	}
+	addTag(meta.Outbound)
+	for _, tag := range meta.Chain {
+		addTag(tag)
+	}
+	for _, tag := range meta.Detour {
+		addTag(tag)
 	}
 }
 

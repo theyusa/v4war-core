@@ -2,6 +2,11 @@ name: Build V4WarCore AAR
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified AAR as a GitHub release
+        type: boolean
+        default: false
   push:
     branches: [main]
 
@@ -62,6 +67,16 @@ jobs:
         working-directory: core
         run: go test -race -v ./adblock/...
 
+      - name: Verify mobile connection history and PCAP
+        working-directory: core
+        env:
+          V4WAR_REQUIRE_HISTORY: "1"
+        run: |
+          set -euo pipefail
+          tags=$(sed -n 's/^TAGS="\(.*\)"$/\1/p' ../script/build_android.sh)
+          test -n "$tags"
+          go test -mod=readonly -ldflags=-checklinkname=0 -tags "$tags" -run 'HistoryTrafficAccounting|Pcap' ./mobile
+
       - name: Build V4WarCore.aar
         run: |
           set -euo pipefail
@@ -111,7 +126,7 @@ jobs:
             dist/sing-box.json
 
       - name: Publish GitHub Release on main
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

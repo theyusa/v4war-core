@@ -13,22 +13,38 @@ import (
 )
 
 const (
-	pcapMagicNumber  uint32 = 0xa1b2c3d4
-	pcapVersionMajor uint16 = 2
-	pcapVersionMinor uint16 = 4
-	pcapSnapLen      uint32 = 65535
-	pcapLinkTypeRaw  uint32 = 101 // LINKTYPE_RAW (raw IPv4/IPv6 packets)
+	pcapMagicNumber   uint32 = 0xa1b2c3d4
+	pcapVersionMajor  uint16 = 2
+	pcapVersionMinor  uint16 = 4
+	pcapSnapLen       uint32 = 65535
+	pcapLinkTypeRaw   uint32 = 101 // LINKTYPE_RAW (raw IPv4/IPv6 packets)
+	defaultPcapMaxMiB        = 100
+	maxPcapMaxMiB            = 1024
+	pcapMiB                  = 1024 * 1024
 )
 
 var (
-	pcapMu   sync.RWMutex
-	pcapPath string
+	pcapMu     sync.RWMutex
+	pcapConfig struct {
+		path     string
+		maxBytes int
+	}
 )
 
-// SetPcapPath enables RFC PCAP capture for subsequent TUN opens when path is non-empty, or disables it when empty.
+// SetPcapPath configures PCAP capture with the default 100 MiB limit.
 func SetPcapPath(path string) {
+	SetPcapCapture(path, defaultPcapMaxMiB)
+}
+
+// SetPcapCapture configures the path and file size limit for subsequent TUN opens.
+// An empty path disables capture. Limits outside 1–1024 MiB use the default.
+func SetPcapCapture(path string, maxMiB int32) {
+	if maxMiB < 1 || maxMiB > maxPcapMaxMiB {
+		maxMiB = defaultPcapMaxMiB
+	}
 	pcapMu.Lock()
-	pcapPath = strings.TrimSpace(path)
+	pcapConfig.path = strings.TrimSpace(path)
+	pcapConfig.maxBytes = int(maxMiB) * pcapMiB
 	pcapMu.Unlock()
 }
 
@@ -36,34 +52,42 @@ func SetPcapPath(path string) {
 func GetPcapPath() string {
 	pcapMu.RLock()
 	defer pcapMu.RUnlock()
-	return pcapPath
+	return pcapConfig.path
 }
 
 func wrapTunWithPcap(inner tun.Tun) tun.Tun {
-	path := GetPcapPath()
+	pcapMu.RLock()
+	config := pcapConfig
+	pcapMu.RUnlock()
+	path := config.path
 	if path == "" || inner == nil {
 		return inner
 	}
-	writer, err := newPcapWriter(path)
+	writer, err := newPcapWriter(path, config.maxBytes)
 	if err != nil {
+		pump.push(LogLevelWarn, "PCAP capture could not start: "+err.Error())
 		return inner
 	}
 	return &pcapTun{Tun: inner, writer: writer}
 }
 
 type pcapWriter struct {
-	mu      sync.Mutex
-	file    *os.File
-	buf     *bufio.Writer
-	closed  bool
-	pending int
+	mu           sync.Mutex
+	file         *os.File
+	buf          *bufio.Writer
+	closed       bool
+	pending      int
+	maxBytes     int
+	writtenBytes int
+	limitReached bool
+	writeFailed  bool
 }
 
-func newPcapWriter(path string) (*pcapWriter, error) {
+func newPcapWriter(path string, maxBytes int) (*pcapWriter, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o644)
 	if err != nil {
 		return nil, err
 	}
@@ -77,13 +101,15 @@ func newPcapWriter(path string) (*pcapWriter, error) {
 	binary.LittleEndian.PutUint32(hdr[20:24], pcapLinkTypeRaw)
 	if _, err = bw.Write(hdr[:]); err != nil {
 		_ = f.Close()
+		_ = os.Remove(path)
 		return nil, err
 	}
 	if err = bw.Flush(); err != nil {
 		_ = f.Close()
+		_ = os.Remove(path)
 		return nil, err
 	}
-	return &pcapWriter{file: f, buf: bw}, nil
+	return &pcapWriter{file: f, buf: bw, maxBytes: maxBytes, writtenBytes: len(hdr)}, nil
 }
 
 func (w *pcapWriter) writePacket(pkt []byte) {
@@ -109,15 +135,39 @@ func (w *pcapWriter) writePacket(pkt []byte) {
 
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.closed {
+	if w.closed || w.limitReached || w.writeFailed {
 		return
 	}
-	_, _ = w.buf.Write(rec[:])
-	_, _ = w.buf.Write(incl)
+	recordBytes := len(rec) + len(incl)
+	if recordBytes > w.maxBytes-w.writtenBytes {
+		w.limitReached = true
+		w.recordFailure(w.buf.Flush())
+		return
+	}
+	if _, err := w.buf.Write(rec[:]); err != nil {
+		w.recordFailure(err)
+		return
+	}
+	if _, err := w.buf.Write(incl); err != nil {
+		w.recordFailure(err)
+		return
+	}
+	w.writtenBytes += recordBytes
 	w.pending++
-	if w.pending >= 32 {
-		_ = w.buf.Flush()
+	if w.writtenBytes == w.maxBytes {
+		w.limitReached = true
+	}
+	if w.pending >= 32 || w.limitReached {
+		w.recordFailure(w.buf.Flush())
 		w.pending = 0
+	}
+}
+
+// The capture is optional. Report failures once without interrupting packet I/O.
+func (w *pcapWriter) recordFailure(err error) {
+	if err != nil && !w.writeFailed {
+		w.writeFailed = true
+		pump.push(LogLevelWarn, "PCAP capture stopped: "+err.Error())
 	}
 }
 
@@ -128,8 +178,14 @@ func (w *pcapWriter) Close() error {
 		return nil
 	}
 	w.closed = true
-	_ = w.buf.Flush()
-	return w.file.Close()
+	flushErr := w.buf.Flush()
+	w.recordFailure(flushErr)
+	closeErr := w.file.Close()
+	w.recordFailure(closeErr)
+	if flushErr != nil {
+		return flushErr
+	}
+	return closeErr
 }
 
 type pcapTun struct {

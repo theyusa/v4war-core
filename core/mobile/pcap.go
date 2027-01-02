@@ -68,7 +68,8 @@ func wrapTunWithPcap(inner tun.Tun) tun.Tun {
 		pump.push(LogLevelWarn, "PCAP capture could not start: "+err.Error())
 		return inner
 	}
-	return &pcapTun{Tun: inner, writer: writer}
+	base := &pcapTun{Tun: inner, writer: writer}
+	return wrapGVisorPcap(inner, base)
 }
 
 type pcapWriter struct {

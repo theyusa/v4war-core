@@ -187,9 +187,9 @@ require (
 	zombiezen.com/go/capnproto2 v2.18.2+incompatible // indirect
 )
 
-replace github.com/xtls/xray-core => github.com/theyusa/v4war-xray-core v0.0.0-20270101193719-af7d8fa38a18
+replace github.com/xtls/xray-core => github.com/theyusa/v4war-xray-core v0.0.0-20270102044121-0e01c71d962c
 
-replace github.com/sagernet/sing-box => github.com/theyusa/v4war-sing-box v1.15.0-lx.1-rc.14.0.20270101193716-4b09e19e2402
+replace github.com/sagernet/sing-box => github.com/theyusa/v4war-sing-box v1.15.0-lx.1-rc.14.0.20270102044120-0928e599c2ba
 
 replace github.com/sagernet/sing-tun => github.com/Leadaxe/sing-tun-lx v0.0.0-20261226073539-0e4e31517b75
 

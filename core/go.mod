@@ -189,7 +189,7 @@ require (
 
 replace github.com/xtls/xray-core => github.com/theyusa/v4war-xray-core v0.0.0-20270102044121-0e01c71d962c
 
-replace github.com/sagernet/sing-box => github.com/theyusa/v4war-sing-box v1.15.0-lx.1-rc.14.0.20270102044120-0928e599c2ba
+replace github.com/sagernet/sing-box => github.com/theyusa/v4war-sing-box v1.15.0-lx.1-rc.14.0.20270102121440-a7a66ac98d0c
 
 replace github.com/sagernet/sing-tun => github.com/Leadaxe/sing-tun-lx v0.0.0-20261226073539-0e4e31517b75
 

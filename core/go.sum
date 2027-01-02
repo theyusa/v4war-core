@@ -347,8 +347,8 @@ github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWD
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/tailscale/go-winio v0.0.0-20231025203758-c4f33415bf55 h1:Gzfnfk2TWrk8Jj4P4c1a3CtQyMaTVCznlkLZI++hok4=
 github.com/tailscale/go-winio v0.0.0-20231025203758-c4f33415bf55/go.mod h1:4k4QO+dQ3R5FofL+SanAUZe+/QfeK0+OIuwDIRu2vSg=
-github.com/theyusa/v4war-sing-box v1.15.0-lx.1-rc.14.0.20270102044120-0928e599c2ba h1:wdZ7aaTeuoQU6ON5vYKdlD7ilG/dBaSBYAguLo6M4OY=
-github.com/theyusa/v4war-sing-box v1.15.0-lx.1-rc.14.0.20270102044120-0928e599c2ba/go.mod h1:DwynC9pcy5843ZxzeUQJBhRwS7ihS26Q8h9qoqzX8X0=
+github.com/theyusa/v4war-sing-box v1.15.0-lx.1-rc.14.0.20270102121440-a7a66ac98d0c h1:gYL143rmMiH7A0igEnzQuO4G+OcpFNOuct7Uf7K/IuE=
+github.com/theyusa/v4war-sing-box v1.15.0-lx.1-rc.14.0.20270102121440-a7a66ac98d0c/go.mod h1:DwynC9pcy5843ZxzeUQJBhRwS7ihS26Q8h9qoqzX8X0=
 github.com/theyusa/v4war-xray-core v0.0.0-20270102044121-0e01c71d962c h1:gMxOlY9xkVnzJAgFEw2fYqqaFvn++jfIGO2NIidRD/I=
 github.com/theyusa/v4war-xray-core v0.0.0-20270102044121-0e01c71d962c/go.mod h1:qOpfp0I7DlfhmEHyiv0OV+6jbalzb41EFGegv0UfzBE=
 github.com/throneproj/sing-openconnect v0.1.1-0.20261228120428-967ad175e339 h1:cDBSg9KH0Ba96a2qEKiLkvSP4zM+4yf7s9GP9GA2H5s=

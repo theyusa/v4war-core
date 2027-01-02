@@ -3,15 +3,17 @@ package mobile
 import (
 	"V4WarLiteCore/internal/probe"
 	"context"
+	"sync"
 	"time"
 )
 
 // StrategyProbe owns only its temporary outbound. Cancelling it never stops other tests.
 type StrategyProbe struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	box      *boxHandle
-	closeBox func()
+	ctx       context.Context
+	cancel    context.CancelFunc
+	box       *boxHandle
+	closeBox  func()
+	closeOnce sync.Once
 }
 
 func OpenStrategyProbe(platform PlatformInterface, config string) (*StrategyProbe, error) {
@@ -22,10 +24,13 @@ func OpenStrategyProbe(platform PlatformInterface, config string) (*StrategyProb
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &StrategyProbe{ctx, cancel, env.Box, func() { env.Close() }}, nil
+	return &StrategyProbe{ctx: ctx, cancel: cancel, box: env.Box, closeBox: func() { env.Close() }}, nil
 }
 
 func (p *StrategyProbe) Check(target string, ms int32) string {
+	if p == nil || p.ctx == nil {
+		return "TIMEOUT"
+	}
 	if ms < 1 || ms > 30000 {
 		return "TIMEOUT"
 	}
@@ -33,5 +38,24 @@ func (p *StrategyProbe) Check(target string, ms int32) string {
 	defer cancel()
 	return probe.CheckStrategy(ctx, p.box, "candidate", target)
 }
-func (p *StrategyProbe) Cancel() { p.cancel() }
-func (p *StrategyProbe) Close()  { p.cancel(); p.closeBox() }
+
+func (p *StrategyProbe) Cancel() {
+	if p == nil || p.cancel == nil {
+		return
+	}
+	p.cancel()
+}
+
+func (p *StrategyProbe) Close() {
+	if p == nil {
+		return
+	}
+	p.closeOnce.Do(func() {
+		if p.cancel != nil {
+			p.cancel()
+		}
+		if p.closeBox != nil {
+			p.closeBox()
+		}
+	})
+}

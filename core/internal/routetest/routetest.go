@@ -533,11 +533,17 @@ func boxResolver(box Box, ignoreServer bool) resolver {
 	return func(ctx context.Context, metadata *adapter.InboundContext, action *R.RuleActionResolve) ([]netip.Addr, error) {
 		var transport adapter.DNSTransport
 		if action.Server != "" && !ignoreServer {
+			if transports == nil {
+				return nil, E.New("DNS transport manager unavailable")
+			}
 			var loaded bool
 			transport, loaded = transports.Transport(action.Server)
 			if !loaded {
 				return nil, E.New("DNS server not found: ", action.Server)
 			}
+		}
+		if dnsRouter == nil {
+			return nil, E.New("DNS router unavailable")
 		}
 		return dnsRouter.Lookup(adapter.WithContext(ctx, metadata), metadata.Destination.Fqdn, adapter.DNSQueryOptions{
 			Transport:              transport,

@@ -132,28 +132,46 @@ func (r *routingRule) matches(metadata *adapter.InboundContext) bool {
 	// of a shared UID to be covered. Partial identity must not disable protection.
 	if hasApps && r.config.Mode == "bypass" {
 		if metadata.ProcessInfo == nil || len(metadata.ProcessInfo.PackageNames) == 0 {
-			return false
-		}
-		for _, pkg := range metadata.ProcessInfo.PackageNames {
-			if pkg == "" {
+			if !r.config.MatchAny {
 				return false
 			}
-			copyMetadata := *metadata
-			owner := *metadata.ProcessInfo
-			owner.PackageNames = []string{pkg}
-			copyMetadata.ProcessInfo = &owner
-			if !matchesAny(r.apps, &copyMetadata) {
+			appMatch = false
+		} else if len(metadata.ProcessInfo.PackageNames) == 1 {
+			appMatch = metadata.ProcessInfo.PackageNames[0] != "" && matchesAny(r.apps, metadata)
+			if !appMatch && !r.config.MatchAny {
+				return false
+			}
+		} else {
+			allMatched := true
+			for _, pkg := range metadata.ProcessInfo.PackageNames {
+				if pkg == "" {
+					allMatched = false
+					break
+				}
+				copyMetadata := *metadata
+				owner := *metadata.ProcessInfo
+				owner.PackageNames = []string{pkg}
+				copyMetadata.ProcessInfo = &owner
+				if !matchesAny(r.apps, &copyMetadata) {
+					allMatched = false
+					break
+				}
+			}
+			appMatch = allMatched
+			if !appMatch && !r.config.MatchAny {
 				return false
 			}
 		}
-		appMatch = true
 	}
 	inboundMatch := hasInbound && r.inbound.Match(metadata)
 	if r.config.Mode == "inherit" && hasInbound && metadata.Inbound == "" {
 		inboundMatch = true
 	}
 	if hasInbound && metadata.Inbound == "" && r.config.Mode == "bypass" {
-		return false
+		if !r.config.MatchAny {
+			return false
+		}
+		inboundMatch = false
 	}
 	if r.config.MatchAny && (hasDomain || hasApps || hasInbound) {
 		return domainMatch || appMatch || inboundMatch
@@ -257,7 +275,8 @@ func (p *RoutingPolicy) CheckCNAMEWithMetadata(original, target string, metadata
 	}
 	scope.Blocked, scope.Reason = true, block.BlockedBy
 	scope.matchedRule, scope.generation = block.MatchedRule, snapshot.generation
-	if block.BlockedBy == "ad" && p.temporary.allows(original, metadata) {
+	normalizedOriginal := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(original)), ".")
+	if block.BlockedBy == "ad" && p.temporary.allows(normalizedOriginal, metadata) {
 		scope.Blocked, scope.Reason = false, "temporary_allow"
 	}
 	return sbdns.AdblockDecision{Blocked: scope.Blocked, Reason: p.logReason(scope, metadata, "dns")}

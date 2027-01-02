@@ -3,6 +3,7 @@ package probe
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -107,6 +108,9 @@ func urlTest(ctx context.Context, client *http.Client, url string, timeout time.
 	// A body closed before EOF costs the connection, and the timed request would dial cold again.
 	_, _ = io.CopyN(io.Discard, resp.Body, urlTestDrainLimit)
 	_ = resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return 0, "", fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)
+	}
 	return duration, rayColo(resp.Header.Get("CF-RAY")), nil
 }
 

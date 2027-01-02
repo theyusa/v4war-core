@@ -609,7 +609,7 @@ func mapOrWildcardMatch(domain string, entries map[string]struct{}, patterns []s
 		}
 	}
 	for _, suffix := range patterns {
-		if strings.HasSuffix(domain, "."+suffix) {
+		if len(domain) > len(suffix)+1 && domain[len(domain)-len(suffix)-1] == '.' && strings.HasSuffix(domain, suffix) {
 			return "*." + suffix
 		}
 	}

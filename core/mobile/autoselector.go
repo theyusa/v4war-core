@@ -204,10 +204,9 @@ func (i *Instance) newURLTestAutoSelectorStatus(selector *group.URLTest) *AutoSe
 	if running {
 		phase = "probing"
 	}
-	suspended := screenOffState.Load()
-	var suspendedSinceMs int64
-	if suspended {
-		suspendedSinceMs = screenOffSinceMs.Load()
+	var roundsCompleted int32
+	if !lastEnd.IsZero() {
+		roundsCompleted = 1
 	}
 	out := &AutoSelectorStatus{
 		Tag:              selector.Tag(),
@@ -215,10 +214,11 @@ func (i *Instance) newURLTestAutoSelectorStatus(selector *group.URLTest) *AutoSe
 		Selected:         selectedTag,
 		SelectedUDP:      selectedUDPTag,
 		Strategy:         selector.Type(),
-		Suspended:        suspended,
-		SuspendedSinceMs: suspendedSinceMs,
+		Suspended:        false,
+		SuspendedSinceMs: 0,
 		MembersTotal:     int32(len(all)),
 		ProbesInFlight:   probesInFlight,
+		RoundsCompleted:  roundsCompleted,
 		LastRoundMs:      unixMilliOrZero(lastEnd),
 		NextRoundMs:      nextRoundMs,
 		members:          make([]*AutoSelectorMember, 0, len(all)),
@@ -227,27 +227,38 @@ func (i *Instance) newURLTestAutoSelectorStatus(selector *group.URLTest) *AutoSe
 	for rank, memberTag := range all {
 		delayMs := int32(0)
 		var lastOkMs int64
+		var lastProbeMs int64
+		var probes int32
+		var samples int32
 		var state string
+		var failures int32
+		if penalties != nil {
+			failures = penalties[memberTag]
+		}
 		memberOutbound, loaded := i.outbounds.Outbound(memberTag)
 		if loaded && i.urlTestHistory != nil {
 			if hist := i.urlTestHistory.LoadURLTestHistory(group.RealTag(memberOutbound, N.NetworkTCP)); hist != nil {
 				probed++
-				lastOkMs = unixMilliOrZero(hist.Time)
+				lastProbeMs = unixMilliOrZero(hist.Time)
+				probes = 1 + failures
 				if hist.Delay > 0 {
 					alive++
 					delayMs = int32(hist.Delay)
+					lastOkMs = lastProbeMs
+					samples = 1
 					state = "alive"
 				} else {
 					state = "dead"
 				}
 			}
 		}
+		if state == "" && failures > 0 {
+			probed++
+			probes = failures
+			state = "dead"
+		}
 		if state == "" {
 			state = "untested"
-		}
-		var failures int32
-		if penalties != nil {
-			failures = penalties[memberTag]
 		}
 		qualified := state == "alive" && failures == 0
 		if qualified {
@@ -264,9 +275,11 @@ func (i *Instance) newURLTestAutoSelectorStatus(selector *group.URLTest) *AutoSe
 			AverageMs:   delayMs,
 			MinMs:       delayMs,
 			MaxMs:       delayMs,
+			Samples:     samples,
+			Probes:      probes,
 			Failures:    failures,
 			LastOkMs:    lastOkMs,
-			LastProbeMs: lastOkMs,
+			LastProbeMs: lastProbeMs,
 		})
 	}
 	out.MembersProbed = probed

@@ -3,6 +3,7 @@ package adblock
 import (
 	"encoding/json"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -26,6 +27,7 @@ type ruleSnapshot struct {
 }
 
 type Engine struct {
+	loadMu          sync.Mutex
 	bypassPackages  atomic.Pointer[map[string]struct{}]
 	enabled         atomic.Bool
 	cnameEnabled    atomic.Bool
@@ -71,6 +73,8 @@ func (e *Engine) SetLogCallback(cb LogCallback) {
 // LoadLists loads all compiled list files before publishing the new blocker
 // so raw file contents are never copied into persistent Go heap strings.
 func (e *Engine) LoadLists(adFile, securityFile, whitelistFile, customAllowFile, customBlockFile string) error {
+	e.loadMu.Lock()
+	defer e.loadMu.Unlock()
 	next := NewBlocker()
 	adCnt, err := next.LoadDomainsFromFile(adFile)
 	if err != nil {

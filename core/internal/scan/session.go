@@ -119,8 +119,7 @@ func Lookup(id string) *Session {
 	}
 	s := registry.sessions[id]
 	if s == nil {
-		s = newSession()
-		registry.sessions[id] = s
+		return nil
 	}
 	s.touch()
 	return s

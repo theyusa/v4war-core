@@ -103,7 +103,11 @@ func BatchSpeedTest(ctx context.Context, i Box, outboundTags []string, testDl, t
 		res.Tag = tag
 		results = append(results, res)
 
-		outbound, exists := outbounds.Outbound(tag)
+		var outbound adapter.Outbound
+		var exists bool
+		if outbounds != nil {
+			outbound, exists = outbounds.Outbound(tag)
+		}
 		res.Error = xrayFailures[tag]
 		if !exists {
 			// Report rather than panic: a tag can vanish between building the box and testing.
@@ -118,7 +122,18 @@ func BatchSpeedTest(ctx context.Context, i Box, outboundTags []string, testDl, t
 
 		var err error
 		if countryOnly {
-			queuer <- struct{}{}
+			select {
+			case queuer <- struct{}{}:
+			case <-ctx.Done():
+				break
+			}
+			if ctx.Err() != nil {
+				select {
+				case <-queuer:
+				default:
+				}
+				break
+			}
 			wg.Add(1)
 			go func(res *SpeedTestResult, outbound adapter.Outbound) {
 				defer func() { <-queuer }()

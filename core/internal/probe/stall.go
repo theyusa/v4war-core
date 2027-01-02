@@ -35,6 +35,9 @@ func checkStalls(ctx context.Context, i Box, results []*URLTestResult) {
 	ctx, cancel := context.WithTimeout(ctx, stallTimeout)
 	defer cancel()
 	outbounds := service.FromContext[adapter.OutboundManager](i.Context())
+	if outbounds == nil {
+		return
+	}
 	batch := &stallBatch{}
 	batch.waiting = slices.DeleteFunc(slices.Clone(results), func(r *URLTestResult) bool { return r.Error != nil })
 	slices.SortStableFunc(batch.waiting, func(a, b *URLTestResult) int { return cmp.Compare(a.Duration, b.Duration) })
@@ -149,7 +152,6 @@ func (c *stallCheck) load(ctx context.Context, url string, ended chan<- struct{}
 	c.lastData = due
 	c.batch.access.Unlock()
 	go func() {
-		defer func() { ended <- struct{}{} }()
 		resp, err := c.request(ctx, "GET", url)
 		if err != nil {
 			return
@@ -164,6 +166,9 @@ func (c *stallCheck) load(ctx context.Context, url string, ended chan<- struct{}
 			c.received(len(p), total, begin, due)
 			return len(p), nil
 		}), resp.Body, stallLoadSize)
+		if total >= stallLoadSize {
+			ended <- struct{}{}
+		}
 	}()
 }
 

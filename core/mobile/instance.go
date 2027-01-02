@@ -368,6 +368,9 @@ func (i *Instance) Close() error {
 		i.interfaceMonitor.UnregisterCallback(i.interfaceCallback)
 	}
 	err := closeBoxWithTimeout(i.cancel, i.handle.Box, boxCloseTimeout, true)
+	if i.traffic != nil {
+		i.traffic.Clear()
+	}
 	i.urlTestHistory.Close()
 	i.xray.Close()
 	releaseProtector(i.protectorOwner)
